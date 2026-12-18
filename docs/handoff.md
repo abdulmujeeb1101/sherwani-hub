@@ -1,13 +1,15 @@
-# Sherwani Hub — handoff (updated 2026-12-05, 16:40)
+# Sherwani Hub — handoff (updated 2026-12-18, 21:00 IST)
 
 Start here next time. Say to Claude: **"Continue Sherwani Hub from docs/handoff.md"**.
 
 ## Where things stand
 
-- **Round 1 (core) is in progress: 20 of 31 tasks done.** Scope: `docs/plan.md`, section "Round 1 (core) scope".
+- **Round 1 (core) is in progress: 21 of 31 tasks done.** Scope: `docs/plan.md`, section "Round 1 (core) scope".
 - **Mode:** Claude builds the tasks itself (no helper per task), tests first, one full review at the end.
-- **Running:** nothing. No dev server and no database; nothing is listening on ports 3000 or 5434.
-- **Next:** Task 21 (admin orders and production). Base snapshot: `.sdd/snapshots/task-21-base`.
+- **Where:** the Linux server, `/home/toudev/abdul_workspace/sherwani-hub`, in git (branch `main`, local only until GitHub is connected).
+- **How the user works:** from the phone (Claude Remote Control). One task at a time, then report and wait.
+- **Running:** nothing. No dev server and no database.
+- **Next:** Task 22 (tracking, order changes, alterations).
 
 ### Done and verified
 
@@ -23,25 +25,24 @@ Start here next time. Say to Claude: **"Continue Sherwani Hub from docs/handoff.
 | 17 | Design studio (live drawing and price, deadline badge, save/share, add to cart) | database tests, browser check |
 | 18 | Customer account (orders, measurements, saved designs, addresses, wishlist, privacy: download/delete) | database tests, browser check |
 | 20 | Checkout, payments (Razorpay + test stand-in), receipts, GST tax invoices | database tests, browser check |
+| 21 | Admin orders desk, production board, tailor phone page, A5 job card with QR | database tests, page check per role |
 
-Last full run (2026-12-05 16:36): **166 unit tests and 145 database tests passing**; typecheck, lint and
-build clean with no warnings. Screenshots are in `.sdd/shots/`. Every decision is a "Ruling" line in
+Last full run (2026-12-18): **166 unit tests and 159 database tests passing**; typecheck and lint clean
+with no warnings (the build wasn't rerun on Linux yet). Screenshots are in `.sdd/shots/`. Every decision is a "Ruling" line in
 `.sdd/progress.md`.
 
 ## Next steps, in order
 
-1. **Task 21:** admin orders and production (order list and detail, stage moves, tailor job cards,
-   stage photos with `File.customerId` = the order's customer, mark delivered → `issueTaxInvoice`,
-   cancel → free an unpaid order's coupon use).
-2. Then: **22 → 23 → 24 → 25 → 28 → 29 → 31 → 32 → 33 → 34** (round-1 parts only), then the final
+1. **Task 22:** tracking, order changes, alterations.
+2. Then: **23 → 24 → 25 → 28 → 29 → 31 → 32 → 33 → 34** (round-1 parts only), then the final
    whole-project review on the most capable model.
 
-After each task, add a row to `docs/project-log.md` and a line to `.sdd/progress.md`, and take the next
-snapshot with `bash .sdd/tools/snapshot.sh task-<next>-base`.
+After each task, add a row to `docs/project-log.md` and a line to `.sdd/progress.md`, then commit.
+Hooks in `.claude/settings.json` check every turn (typecheck, lint, unit tests).
 
 ## How to resume (commands)
 
-Run these from `C:\Users\abdul.mohd\Desktop\sherwani-hub`, in cmd:
+Run these from `~/abdul_workspace/sherwani-hub`:
 
 ```
 npm run dev             (database + website + worker; open http://localhost:3000)
@@ -63,7 +64,7 @@ staff owner@/sales@/tailor@sherwanihub.local with the passwords in `.env` (DEMO_
 
 ## Key rules (from the user)
 
-- Never use git: no init, commit or push.
+- Git: one local commit per task. Push only to the user's own GitHub once connected; never force-push.
 - Install or uninstall nothing without asking first. Everything stays in this folder.
 - Keep `docs/project-log.md` updated.
 - Stop before 10 PM with a handoff like this one. Check the clock (`date`) after every step, and start
@@ -78,6 +79,8 @@ staff owner@/sales@/tailor@sherwanihub.local with the passwords in `.env` (DEMO_
   real photos, a domain and hosting.
 
 ## Open questions for the user
+
+0. Install the project's Chromium on the server (`npm run e2e:install`, about 150 MB into `.cache/`) so pages can be checked with screenshots again?
 
 1. Delete the small items tools created outside this folder? They're listed in `docs/project-log.md`, section 1: about 20 MB of Prisma cache, a tiny Vitest file, an empty Next.js folder, and a 52-byte Prisma file. They're harmless if left.
 2. Later, at Task 34: install `lighthouse` to measure site speed scores? It's not in the approved list.

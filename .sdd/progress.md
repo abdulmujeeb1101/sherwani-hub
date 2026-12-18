@@ -366,3 +366,13 @@ Each ruling: what I decided — why — what it costs if wrong.
   - Task 20 minor (deferred): unpaid orders (PENDING_PAYMENT) keep their coupon use and pile up. A cleanup job (cancel after some days, free the coupon) belongs with T21/T29.
   - Note: the smoke run created order SH-2026-00001 for demo customer +12025550102 (Kabir), paid by test payment. Dev data only.
 - Task 21: started inline 2026-12-05 16:40 (base snapshot task-21-base).
+- Task 21: resumed 2026-12-18 on the Linux server (git now replaces snapshots). The services, actions and 14 database tests were already done; this session built the pages.
+- Task 21: complete (commit after the baseline; tests: npm run test:int → 159/159 (14 in production.test.ts), npm test → 166/166; typecheck+lint (0 warnings) clean; RED was seen first on 2026-12-05 (.sdd/t21-red.log: missing module); page check over HTTP with demo staff sessions: owner/sales/tailor get 200 on their pages, a tailor is sent from /admin/orders to /admin/production, a job card for an item of another order is 404, an unknown item is 404, and the tailor's board, item page and job card contain no phone, email or ₹ amount. No browser screenshots: Chromium isn't installed on this server yet).
+  - Task 21 Ruling: ActionForm takes plain children plus a SubmitButton (useFormStatus) instead of a render function, because server pages can't pass functions to a client component.
+  - Task 21 Ruling: handing over (→ DELIVERED) is done only from the order page's "Mark as delivered" (markDelivered issues the tax invoice); the stage buttons on the order and workshop pages never offer DELIVERED.
+  - Task 21 Ruling: /admin redirects to /admin/orders (tailors: /admin/production) until Task 29 builds the dashboard. Staff sign-in lands on /admin, which was a 404 before.
+  - Task 21 Ruling: shipping/shiprocket.ts is not written: manual mode (courier + tracking number, links for 4 known couriers) is enough to run, and Shiprocket needs the shop's account. Add it when the shop has one.
+  - Task 21 Ruling: measurements show in cm and inches on the workshop page and job card (stored in cm; Indian tailors often work in inches).
+  - Task 21 minor (deferred): stage buttons only move forward. Owner/sales "step back with a reason" exists in canTransition/moveStage but has no button yet.
+  - Task 21 minor (deferred): the order page has no way to confirm measurements, so items with unconfirmed measurements can't move to Cutting from the UI. Belongs with T22/T23 (measurement visit/trial).
+
