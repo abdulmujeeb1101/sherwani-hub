@@ -1,0 +1,21 @@
+# dependencies and caches
+node_modules/
+.cache/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+
+# local database, uploads and secrets
+.data/
+.env
+.env.*
+!.env.example
+
+# generated code (rebuilt by `prisma generate` on install)
+src/generated/
+
+# old checkpoint copies (git replaces them) and run logs
+.sdd/snapshots/
+.sdd/*.log
+.claude/settings.local.json
+.claude/state/

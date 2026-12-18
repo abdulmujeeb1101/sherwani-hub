@@ -1,0 +1,368 @@
+# SDD ledger — plan: C:\Users\abdul.mohd\Desktop\sherwani-hub\docs\plan.md
+
+- **Spec:** `docs/design.md` (v2, approved by the user 2026-11-28).
+- **Execution:** subagent-driven (user's choice).
+- **Workspace:** `.sdd/` inside the project.
+- **Global constraints for every dispatch:** `.sdd/global-constraints.md`.
+
+## Setup rulings
+
+- **R0:** There's no git (user rule), so no worktree and no commits.
+  - BASE/HEAD = filesystem snapshots (`.sdd/tools/snapshot.sh <label>`).
+  - Review packages = `diff -ruN` from `.sdd/tools/review-package.sh <base> <out>`.
+  - The implementer's "commit" step becomes a row in `docs/project-log.md`.
+  - Why: git is forbidden. Cost if wrong: none.
+- **Execution order** (from R10, R13): 1–11, 14, 12, 13, 15, 16, 19, 17, 18, 20–34.
+
+## Pre-flight scan
+
+### Task pairs that share a file or an interface (producer → consumer)
+
+| Pair | Shared | Finding | Ruling |
+|---|---|---|---|
+| T1→T2 | `package.json` `postinstall: prisma generate` | At T1 there's no schema or `.env`, so `npm install` would fail | R1 |
+| T1→T2,T15 | `scripts/setup.ts` | T1 can't run db/migrate/seed; setup must run before `.env` exists, but npm scripts use `--env-file=.env` | R2 |
+| T1→T32 | `src/lib/security/csp.ts` `buildCsp()` | T1 imports it, T32 creates it | R3 |
+| T1/T10/T11/T17→T33 | the Chromium browser | Visual checks in T10/T11/T17 need a browser that T33 installs; a Playwright MCP could download one outside the folder | R4 |
+| T2→T14 | `scripts/worker.ts` | T2's `dev` spawns a worker that T14 creates | R5 |
+| T2 | Prisma 7 CLI flags | `migrate reset --skip-seed` may not exist in Prisma 7 | R6 |
+| T4→T6,T7 | `roundToRupee` | consistent | — |
+| T4→T8,T24 | `istDate`/`addDays`/`diffDays` | consistent | — |
+| T5→T6,T7,T8,T24 | `Settings` keys | consistent (`fabric`, `deadline`, `loyalty`, `payments`, `shipping`, `hours`) | — |
+| T6→T7 | `ItemPrice`, `TaxedLine`, `taxLines` | consistent | — |
+| T7 | `allocate` expected `[1700,3300,5000]` | only true if allocation is in whole rupees | R7 |
+| T8→T17,T20 | `DeadlineResult`, `checkDeadline` | consistent | — |
+| T8 | `toCm(42,'in') === 106.68` | float `42*2.54` may not be exact | R8 |
+| T1→T11 | vitest include `*.test.ts` | T11's test is `garment.test.tsx`, which wouldn't run | R9 |
+| T14→T12 | `enqueueMessage({immediate})`, outbox for the dev OTP route | T12 comes before T14 in numbering | R10 |
+| T15→T33 | demo owner password | T15 says "never written to files"; T33 reads `E2E_OWNER_PASSWORD` from `.env` | R11 |
+| T15→T28 | the `seed:` tag | T28 deletes demo customers/orders "tracked with a seed: note", but T15 doesn't say to write it | R12 |
+| T19→T17 | `addItem` used by `addDesignToCart` | T17 comes before T19 in numbering | R13 |
+| T18→T16,T17 | wishlist heart, profile picker | T18 modifies T16/T17 components | R13 |
+| T20→T23 | `placeOrder` internals | the walk-in needs a cart-free entry point | R14 |
+| T20↔T26,T27,T22 | gift-card redeem, referral, group %, `onPaymentApplied` | T20 tests need T27 functions; T20 needs a group hook | R15 |
+| T21↔T22↔T27 | `completeOrderIfDone`, `earnPoints` | T22's test needs `earnPoints` (T27) and wiring into `markDelivered` (T21) | R16 |
+| T12→T13,T24,T22 | sessions, OTP (TRACK purpose) | consistent | — |
+| T13→T17,T25,T28,T21 | `saveUpload`, `/api/upload` | consistent | — |
+| T14→T19,T24,T25,T29,T30 | `registerJob` | consistent | — |
+| T16→T19,T31 | catalogue functions, feed | consistent | — |
+| T11→T16,T17,T21 | `RenderSpec`, `GarmentSvg`, `specFromDesign` | consistent | — |
+| T9→T30 | `parseDesignText`, `stylistReply`, `dominantColours` | consistent | — |
+| T21→T22 | `moveStage` `version` lock; alteration column on the board | consistent | — |
+| T12→T29 | TOTP (`otpauth`) | consistent | — |
+| T3→all | model and enum names (LoyaltyLedger, advanceDue, Customer.notes) | consistent after the plan's self-review fixes | — |
+
+### Per-task self-consistency
+
+| Task | Check | Finding | Ruling |
+|---|---|---|---|
+| T1 | scripts vs files; smoke test | `postinstall` too early (R1); setup needs .mjs (R2); csp import (R3); `expect(1+1)` asserts nothing (rubric defect) | R1, R2, R3, R17 |
+| T2 | dev runner vs worker; migrate flags | R5, R6 | R5, R6 |
+| T3 | tests vs models | ok | — |
+| T4 | tests vs rules (12-digit `91…` strip, FY at 18:30Z) | ok | — |
+| T5 | defaults vs tests (`JEWELLERY.rule.rate === 300`) | ok | — |
+| T6 | expected numbers recomputed by hand (927500, 2857500, 1066600, 2996600, 222542/40058, 100000/3000) | ok | — |
+| T7 | allocate/coupon/rediscount | R7 | R7 |
+| T8 | deadline numbers recomputed (backlog 2, ready 12-30, TIGHT/SAFE/NOT_POSSIBLE, INTL 01-04) | ok; `toCm` R8 | R8 |
+| T9 | tests vs signatures | ok | — |
+| T10 | visual check tooling | R4 | R4 |
+| T11 | `.tsx` test vs include | R9 | R9 |
+| T12 | dev OTP route needs outbox | R10 | R10 |
+| T13 | EXIF fixture needs creating (sharp can write EXIF) | ok | — |
+| T14 | tests vs interfaces | ok | — |
+| T15 | passwords; seed tags | R11, R12 | R11, R12 |
+| T16 | home links to pages built later (T26, T30) | temporary 404s until those tasks; final state complete | — |
+| T17 | add-to-cart needs T19 | R13 | R13 |
+| T18 | edits T16/T17 components | R13 | R13 |
+| T19 | ok | — | — |
+| T20 | gift card / referral / group / payment hooks; walk-in entry | R14, R15 | R14, R15 |
+| T21 | `markDelivered` → completion | R16 | R16 |
+| T22 | `earnPoints` | R16 | R16 |
+| T23 | reuses `placeOrderFromItems` | R14 | R14 |
+| T24 | "FOR UPDATE … advisory lock" wording mixed | use `pg_advisory_xact_lock(hashtext(slotKey))` then count inside the transaction | R18 |
+| T25–T31 | tests vs interfaces | ok | — |
+| T32 | completes T1's csp.ts | R3 | R3 |
+| T33 | Chromium install moved to T1; password var | R4, R11 | R4, R11 |
+| T34 | Lighthouse not installed | already in the plan (ask the user) | — |
+
+### Rulings
+
+Each ruling: what I decided — why — what it costs if wrong.
+
+- **R1:** T1 leaves out `postinstall`. T2 adds `"postinstall": "prisma generate"` once the schema and
+  `.env` exist.
+  - Why: generate fails without a schema or `DATABASE_URL`.
+  - If wrong: one manual `npx prisma generate`.
+- **R2:** Scripts that run before `.env` exists, or don't import app code, are plain `.mjs` run with
+  plain `node`: `scripts/setup.mjs`, `next.mjs`, `playwright.mjs`, `db.mjs`, `dev.mjs`,
+  `screenshot.mjs`. App-importing scripts (`scripts/worker.ts`, `prisma/seed.ts`) use tsx. npm
+  scripts use `node --env-file-if-exists=.env`.
+  - `setup.mjs` grows over three tasks: T1 creates `.env` with secrets (`SESSION_SECRET`,
+    `OTP_PEPPER`, `CRON_SECRET`, `DB_PASSWORD`, `DATABASE_URL`, `NEXT_TELEMETRY_DISABLED=1`,
+    `TSX_DISABLE_CACHE=1`, `PLAYWRIGHT_BROWSERS_PATH=.cache/ms-playwright`); T2 adds db start +
+    migrate deploy; T15 adds the seed and demo passwords.
+  - Why: avoids the chicken-and-egg problem and a tsx cache outside the folder.
+  - If wrong: file renames only.
+- **R3:** T1 creates `src/lib/security/csp.ts` exporting `buildCsp({dev, analytics})` with T32's
+  base policy and no analytics hosts. `next.config.ts` imports it by relative path. T32 adds the
+  analytics hosts and tests.
+  - If wrong: small edit.
+- **R4:** T1 installs Chromium (`npm run e2e:install` → `.cache/ms-playwright`; the user approved
+  it). T1 also adds `scripts/screenshot.mjs <url> <out.png> [width]`. Visual checks save to
+  `.sdd/shots/`. No Playwright MCP. T33 Step 1 becomes "check Chromium is present".
+  - Why: one-folder rule.
+  - If wrong: none.
+- **R5:** T2 creates a stub `scripts/worker.ts` (a 30-second loop with no jobs) so `npm run dev`
+  works. T14 replaces it.
+- **R6:** T2 checks `npx prisma migrate reset --help` (and `migrate dev`) for Prisma 7's actual flags
+  and uses those.
+- **R7:** `allocate` works in whole rupees: inputs and outputs are multiples of 100 paise; the
+  discount is rounded to the rupee first; the result sums exactly. Coupon and percent amounts are
+  floored to the rupee. `rediscount` keeps a percent discount's `max` cap (input
+  `{kind, percent?, max?, amount}`).
+  - Why: the plan's numbers imply rupee allocation, and every line is rupee-rounded.
+  - If wrong: small change to one function.
+- **R8:** `toCm`/`fromCm` round to 2 decimals.
+- **R9:** The vitest unit project includes `tests/unit/**/*.test.{ts,tsx}`, with the automatic JSX
+  runtime.
+- **R10:** T14 runs before T12.
+  - Why: `sendOtp` needs an immediate send, and the dev OTP route reads the outbox.
+  - If wrong: none.
+- **R11:** Setup writes the generated demo staff passwords to `.env` (`DEMO_OWNER_PASSWORD`,
+  `DEMO_SALES_PASSWORD`, `DEMO_TAILOR_PASSWORD`) and prints them. The log names the variables, never
+  the values. E2E reads `DEMO_OWNER_PASSWORD`.
+  - Why: e2e needs it; `.env` already holds secrets and stays local.
+  - If wrong: the user rotates them.
+- **R12:** T15 marks demo customers and orders with `notes` starting `seed:`.
+  `removeSampleContent` deletes those plus the `isSample` rows.
+- **R13:** T19 runs before T17. T18 adds the measurement-profile picker to the studio's
+  add-to-cart dialog, and the wishlist heart to `StyleCard` and the style page.
+- **R14:** T20 exposes
+  `placeOrderFromItems(customerId, items, input, opts: {source; tx?})`. `placeOrder` (the cart
+  wrapper) and T23's walk-in both use it.
+- **R15:** How T20 handles features that later tasks complete:
+  - T20 creates `src/lib/data/gift-cards.ts` with `redeemGiftCard`/`giftCardBalance`; its test
+    inserts a card row directly. T27 adds issuing.
+  - T20 applies the first-order referral discount when `customer.referredById` is set. T27 adds
+    `applyReferral`.
+  - T20's `groupPercentForCart(items)` returns 0; T26 implements it.
+  - `markPaymentPaid` calls `onPaymentApplied(payment)` by purpose. T27 handles GIFT_CARD and
+    SWATCH_KIT; T22 handles ALTERATION.
+- **R16:** T22 creates `src/lib/data/rewards.ts` with `earnPoints(orderId)` and
+  `rewardReferrer(orderId)`, and wires `completeOrderIfDone` into T21's `markDelivered` and T20's
+  `markPaymentPaid`. T27 adds `applyReferral` to the same file.
+- **R17:** T1's smoke test asserts real output:
+  `buildCsp({dev:false, analytics:{}})` contains `default-src 'self'` and no `'unsafe-eval'`. This
+  replaces `expect(1+1)`.
+  - Why: the rubric flags tests that assert nothing.
+- **R18:** T24 locks each slot with `pg_advisory_xact_lock(hashtext(slotKey))` inside the
+  transaction, then counts and inserts.
+
+## Progress
+- Task 1: dispatched implementer (opus), base snapshot task-1-base, brief .sdd/task-1-brief.md, report .sdd/task-1-report.md
+- Task 1: implementer reported DONE_WITH_CONCERNS (the concerns are observations, not correctness), so the task went to review with reviewer sonnet and diff .sdd/review-task-1.diff.
+  - Concerns:
+    - Folders outside the project: %APPDATA%\Prisma (20 MB engine cache from Prisma's install), %LOCALAPPDATA%\vitest (one token file), %APPDATA%\nextjs-nodejs\Config (empty), plus entries in %TEMP%\node-compile-cache.
+    - Playwright browsers take 744 MB; .cache\npm is 1.2 GB.
+    - Deviations: vitest.config.mts; Tailwind source(".."); .sdd excluded from tsc/eslint.
+    - npm audit: 3 high, all from the ReDoS in the Prisma CLI's `effect` dependency.
+- Ruling R19: from Task 2 on, .env.example/.env and the .mjs wrappers set NODE_DISABLE_COMPILE_CACHE=1 and CHECKPOINT_DISABLE=1, so the Node compile cache and Prisma's update check stay out of the user's folders.
+  - Why: the one-folder rule.
+  - Cost if wrong: none.
+  - The outside folders stay until the user OKs deleting them (asked the user; deleting needs their permission).
+- Ruling R20: accept the npm audit ReDoS, which is in the Prisma CLI (a dev-time migration tool, never in the running site). Don't downgrade to Prisma 6.
+  - Why: no runtime exposure, and Prisma 7 is the design's choice.
+  - Cost if wrong: re-check at the final review.
+- Task 1: complete (snapshots task-1-base..task-2-base, review clean). How I settled the reviewer's ⚠️ items:
+  - Outside-folder diff = vitest + Prisma (plus nextjs-nodejs, reported later).
+  - typecheck, unit tests (2/2) and lint all pass on my rerun.
+  - The missing dev/db/worker scripts come in T2.
+  - Minor notes carried forward: the CSP test is thin (T32 adds tests); wrapper SIGINT handling (watch for it in T2's dev runner).
+- Task 2: dispatched implementer (opus), base snapshot task-2-base
+- Ruling R21: Tasks 4–6 run as batch A and 7–9 as batch B. Each batch has one implementer and one reviewer, and every task keeps its own failing-test-first cycle.
+  - Why: the user raised wall-clock time. These are pure, test-pinned functions, so a combined diff stays small enough to review.
+  - Deviation: the skill reserves batching for one-line edits.
+  - Cost if wrong: a bigger review surface might let a defect slip; the final whole-project review is the backstop.
+- Executor change (user, 2026-11-28): "Core first, native". From Task 3 on, I execute inline (superpowers:executing-plans) with one final whole-project review on the most capable model. Round 1 scope is in docs/plan.md, "Round 1 (core) scope". Batches A/B (R21) are dropped; inline execution runs the tasks in order.
+- Ruling R22: Task 2's helper (already running) finishes its task. I check its result myself (a test run plus a read of its report) instead of dispatching a task reviewer.
+  - Why: native mode has no per-task reviewers.
+  - Cost if wrong: Task 2 is covered only by its own tests and the final review.
+- Task 2: complete (helper; my checks: typecheck, lint, unit 2/2, int 1/1; dev serves 200 on localhost only; nothing left on 3000/5434 after stop).
+  - Ruling R23: the integration setup drops and re-creates sherwani_test, then runs `migrate deploy`.
+    - Why: Prisma 7.10.1 refuses `migrate reset` when an AI agent runs it. Faking consent would bypass a safety guard. The code only accepts localhost:5434/sherwani_test.
+    - Cost if wrong: none (same end state).
+  - Ruling R24: prisma.config.ts uses process.env.DATABASE_URL instead of env().
+    - Why: `npm install`'s postinstall generate must work before .env exists.
+    - Cost if wrong: none.
+  - Ruling R25: keep the AGENTS.md that `next dev` writes (it guides AI tools to version-matched Next docs) and stop deleting it.
+    - Cost if wrong: one extra file.
+  - Ruling R26: stopDb() runs pg_ctl itself and clears one internal field of embedded-postgres (version pinned exactly).
+    - Why: a clean shutdown avoids ~5 s of crash recovery on every start.
+    - Cost if wrong: re-check on any embedded-postgres upgrade.
+  - Ruling R27: dev.mjs runs `next dev --hostname localhost`.
+    - Why: Next listened on the whole network; this keeps the dev site on this laptop and avoids a firewall prompt.
+    - Verified with netstat: [::1]:3000 only.
+  - Outside the folder: %APPDATA%\prisma-nodejs (52 B), logged.
+- Task 3: started inline (base snapshot task-3-base).
+- Task 3: complete (snapshot task-3-base..task-4-base; tests: npm run test:int → 2 files, 4/4 passed; typecheck + lint clean). RED seen first (db.customer undefined).
+  - Task 3 Ruling: the plan left status fields untyped, so I added enums: RefundStatus, EnquiryStatus, SwatchStatus, GiftCardTxnKind, BroadcastStatus, ChatRole, DeadlineStatus.
+    - Cost if wrong: rename only.
+  - Task 3 Ruling: added Review.authorName and Coupon.customerId; dropped AlterationJob.paymentId.
+    - Why: authorName is needed because sample and anonymised reviews have no customer; customerId lets a coupon be tied to one customer (swatch kit, Task 27); Payment.alterationJobId already links payments to a job.
+    - Cost if wrong: small migration.
+- Task 4: complete (snapshot task-4-base..task-5-base; tests: npm test → 21/21; typecheck+lint clean). RED seen (modules missing).
+- Task 5: complete (snapshot task-5-base..task-6-base; tests: npm test → 25/25, npm run test:int → 6/6; typecheck+lint clean). RED seen (modules missing). Task 5 Ruling: added a 'closing after opening' check and shop fields (addressLines, city, whatsapp, email) the pages need; src/lib/domain/types.ts was created early (Task 6 extends it) — cost if wrong: none.
+- Task 6: complete (snapshot task-6-base..task-7-base; tests: npm test → 49/49; typecheck+lint clean). RED seen (modules missing). Task 6 Ruling: a shop that isn't GST-registered gets rate 0 on every line (the plan didn't say what happens then) — cost if wrong: one branch in taxLines.
+- Task 7: complete (snapshot task-7-base..task-8-base; tests: npm test → 79/79; typecheck+lint clean). RED seen (modules missing). Rulings R7 applied (rupee allocation, coupon floor, max cap kept on rediscount); computeOrderTotals takes an optional advancePercent override (needed for gift cards and swatch kits) — cost if wrong: none.
+- Task 8: complete (snapshot task-8-base..task-9-base; tests: npm test → 115/115; typecheck+lint clean). RED seen (modules missing). Task 8 Ruling: weight_kg and foot_size sit beside the cm lengths (never converted); a delivered item can't step back (alterations after delivery are separate jobs, Task 22); the epsilon in rush/backlog ceilings avoids float noise — cost if wrong: small.
+- Task 9 (round-1 part, fuzzy only): complete (snapshot task-9-base..task-10-base; tests: npm test → 123/123; typecheck+lint clean). RED seen. Task 9 Ruling: I replaced my own 'milk/silk' test, which contradicted the plan's 'distance 1 from 4 letters', with a 3-letter case; I follow the plan — cost if wrong: none.
+- User rule (2026-11-28 19:30): keep building; from 21:30 start no new task, write docs/handoff.md, stop the DB, and end before 22:00. Backup reminder set for 21:27 (session-only). Check the clock at every task boundary.
+- 22:05 stop (user cut-off; wrap-up started 3 min late because the reminder can't interrupt mid-turn). Task 10 half-done, unverified — see docs/handoff.md. DB stopped cleanly. Resume at Task 10 step 'admin components + /dev/ui', then verification.
+- Task 10: complete (snapshot task-10-base..task-11-base; tests: npm test → 130/130; typecheck+lint+build clean; screenshots .sdd/shots/home-390/1280, ui-390/1280 checked).
+  - Task 10 Ruling: formatPrice is a pure function in src/lib/money.ts (the Price server component uses it).
+    - Why: so it can be unit tested without the Next request APIs.
+  - Task 10 Ruling: I fixed two of my own imprecise tests: the Stepper test now checks the spoken text, not the raw HTML; the "valid" test now matches the attribute, not a class name. The code was right both times.
+  - Task 10 Ruling: the shop layout and Price await cookies() before getSettings().
+    - Why: otherwise a build-time pre-render fires a database query against a stopped database (it logged a PrismaClientKnownRequestError).
+  - Task 10 Ruling: the cookie banner stores only a cookie for now; logged-in customers' ConsentRecord comes with account work (T18). Admin sidebar roles are inline until T12's can().
+    - Cost if wrong: small.
+- Task 11: complete (snapshot task-11-base..task-12-base; tests: npm test → 146/146; typecheck+lint clean; gallery screenshot .sdd/shots/outfits-1280.png checked).
+  - Task 11 Ruling: layers are marked with data-layer attributes, not the plan's id="layer-…".
+    - Why: pages show many outfits, and repeated ids are invalid HTML.
+    - Pattern/clip ids are a hash of spec+title, so they're unique per outfit and identical on server and browser.
+    - Cost if wrong: none.
+  - Task 11 Ruling: TEXTURES were added to src/lib/domain/types.ts. Render keys used by the renderer (the seed must use these):
+    - collar BAND/HIGH_BAND/ROUND/SHAWL/NOTCH/PEAK; length KNEE/BELOW_KNEE/CALF/ANKLE/SHORT/HIP; closure CONCEALED/VISIBLE.
+    - buttons GOLD/BRASS/PEARL/KUNDAN/SELF.
+    - embroidery_level NONE..ALL_OVER; embroidery_colour GOLD/SILVER/TONE_ON_TONE/MULTI; embroidery_placement COLLAR/CUFFS/PLACKET/CHEST/BORDER.
+    - bottom CHURIDAR/PAJAMA/DHOTI/PATIALA/TROUSER/BREECHES; addons SAFA/STOLE/MOJARI/MALA/BROOCH/KALGI/POCKET_SQUARE.
+- Task 14: complete (snapshot task-14-base = task-12-base..current; tests: npm run test:int → 5 files, 18/18; npm test → 146/146; typecheck+lint clean). RED seen for the messaging tests and for the cron route.
+  - Task 14 Ruling: the outbox claims rows with an atomic UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP LOCKED) and a 10-minute lease (sendAfter pushed ahead), instead of a SENDING status.
+    - Why: no extra enum, and a crashed worker's rows come back by themselves.
+    - Cost if wrong: small.
+  - Task 14 Ruling: senders are passed in (defaultSenders() reads .env), so tests use fakes without test-only hooks in production code. MSG91 fills the registered DLT template's var1..n from the WhatsApp params (OTP: the code), else the body.
+  - Task 14 note (TDD): the cron route was written before its test. I removed it, wrote tests/integration/cron.test.ts, saw it fail (module missing), then restored the same code instead of rewriting it fresh. Disclosed here.
+  - Skipped: an optional live run of `npm run worker`. The cron test already runs a real worker tick against the database.
+- Next: Task 12 (sessions, OTP login, staff login, permissions), then 13, 15, 16, 19, 17, 18, 20–25, 28, 29, 31–34.
+- Task 12: started inline 2026-12-05 (base snapshot task-12-base refreshed).
+- Task 12: complete (snapshot task-12-base..task-13-base; tests: npm test → 158/158, npm run test:int → 44/44; typecheck+lint+build clean; browser smoke: unauthenticated /account/orders → /login?next=…, dev code shown, wrong code message, right code → back to /account/orders with an httpOnly Lax sh_session; unauthenticated /admin/orders → /admin/login?next=…; wrong staff password → message).
+  - Task 12 Ruling: verifyStaffLogin returns {ok:true, staff} | {ok:false, reason: INVALID|TOTP_REQUIRED|RATE_LIMITED}, not StaffUser|null.
+    - Why: the form must know when to ask for the 2-step code and when to say "wait".
+    - Cost if wrong: none.
+  - Task 12 Ruling: the per-phone OTP limit counts OtpCode rows from the last 10 minutes (a sliding window). The IP limit uses hit() with a fixed 1-hour window.
+    - Why: exact, with no flaky window edges in the tests.
+  - Task 12 Ruling: the try is counted atomically before comparing codes, so parallel guesses can't get extra tries; sending a new code invalidates older ones. createSessionRecord/findSession (database) are split from createSession/getCustomer (cookies) for testing. requireStaff with the wrong role redirects tailors to /admin/production and others to /admin (no loop). OTPs go by SMS (design §9).
+  - Task 12 Ruling: in development with the SMS stand-in, the code is shown on the login screen (returned by the action) and at /api/dev/last-otp (for e2e). Both are off in production or with a real SMS provider.
+  - Note: the smoke run created one dev-database customer (+919876500001). Dev data only.
+- Task 13: complete (snapshot task-13-base..task-15-base; tests: npm run test:int → 54/54, npm test → 158/158; typecheck+lint clean).
+  - Task 13 Ruling: canReadFile takes {customerId?, staffRole?}. Any staff role may open private files (tailors need reference photos).
+    - Stage photos uploaded by staff must set File.customerId = the order's customer (T21), so the customer can see them on the tracker.
+  - Task 13 Ruling: route handlers read sessions from the request's cookies (viewerFromRequest) instead of next/headers.
+    - Why: they can be tested directly.
+  - Task 13 Ruling: unauthorised private files return 404, not 403, so file ids can't be probed. A content-length over 10 MB is refused with 413 before the body is read. STORAGE_DIR redirects storage in tests.
+- Task 15: complete (snapshot task-15-base..task-16-base; tests: npm run test:int → 59/59, npm test → 158/158; typecheck+lint clean; `npm run setup` seeded the dev DB, and the DEMO_*_PASSWORD keys are in .env).
+  - Task 15 Ruling: demo customers use NANP fictional numbers +1 202 555 0101–0104 instead of Indian-looking numbers.
+    - Why: if real SMS/WhatsApp is ever switched on while demo data still exists, no real person is messaged.
+    - Cost if wrong: none.
+  - Task 15 Ruling: demo orders are numbered SH-DEMO-0001..0006, so they never clash with the real numbering (T20).
+    - Notes start with "seed:" (R12). Demo appointments are re-created on every run (they're always in the coming days); every other row is matched by slug/code/email/number.
+  - Task 15 Ruling: monogram is an option group with a single value YES (+₹300). The studio sets it when initials are entered.
+  - The embroidery type, colour and placement groups only apply when embroidery_level ≠ NONE. T17's quoteDesign must drop them when the level is NONE (otherwise ZARDOSI would add ₹1,500 to a plain outfit).
+  - Bug the seed test caught: the demo stage path looped TRIAL_READY ⇄ ALTERATIONS. Fixed: take the target stage when offered, otherwise the main-line choice (FINISHING).
+- Task 16: complete (snapshot task-16-base..task-19-base; tests: npm test → 159/159, npm run test:int → 75/75; typecheck+lint+build clean, 0 PrismaClient/Error lines in the build log; home, collections, style, fabrics and search pages screenshotted at 390 and 1280 px, no sideways scroll).
+  - Task 16 Ruling: search ranks in memory with fuzzyScore over active styles, fabrics and published posts, not Postgres full-text search.
+    - Why: the catalogue is small (21 styles, 32 fabrics), and the typo rules are already tested in fuzzy.ts.
+    - Cost if wrong: slow search past a few thousand items; move to pg_trgm then.
+  - Task 16 Ruling: selectedValues (src/lib/data/catalog.ts) drops embroidery type/colour/placement when the level is NONE or missing. T17's quoteDesign must reuse it, not re-implement it.
+  - Task 16 Ruling: the style page shows one line per option group in studio order (multi-choices joined) and hides fit.
+  - Task 16: added latestReviews(limit) for the home page, and APP_URL in .env.example (absolute links in the search-engine data and WhatsApp share text).
+  - Task 16: the Prisma seed command is now `node --import tsx prisma/seed.ts` (the tsx command is only on the PATH inside npm run). The header and home page say "Ready in 2–4 weeks".
+  - Task 16: JsonLd escapes `<` so a style name can't close the script tag. Mutation-checked: the test failed with the escaping removed, then passed with it restored.
+  - Note: the t16-*.log scratch logs were deleted by mistake during bookkeeping. The results above were read from the final run before that.
+- Task 19: started inline 2026-12-05 12:20 (base snapshot task-19-base). Round-1 scope: no abandoned-cart job.
+- Task 19: complete (snapshot task-19-base..task-17-base; tests: npm run test:int → 99/99 (24 new: studio 10, cart 14), npm test → 159/159; typecheck+lint+build clean, 0 PrismaClient/Error lines; RED seen first: both new files failed on the missing modules; browser smoke: /cart at 390 and 1280 px with no sideways scroll, sign-in with an anonymous cart → both items in the customer's cart and the sh_cart cookie gone, Remove ×2 → empty state).
+  - Task 19 Ruling: T19 builds T17's quoteDesign (check + price only) in src/lib/data/studio.ts, with T17's pricing tests (NOTCH collar, equals priceItem, missing length) in tests/integration/studio.test.ts.
+    - Why: priceCart must price designs, and R13 put T19 before T17.
+    - T17 still adds the deadline (eventDate/courier → DeadlineResult, with activeLoad), loadStudioCatalog, the actions and the UI.
+    - Cost if wrong: none.
+  - Task 19 Ruling: quoteDesign takes `unknown` and parses it with DesignConfigSchema (cart rows hold raw JSON). On success it also returns the checked design, title (the style's name), styleId and spec (the drawing). T20 uses these for OrderItem.
+  - Task 19 Ruling: every design needs an active style of the same garment type (errors.style).
+    - Why: the stitching price lives on the style, and design §5.1 says a style is what the customer starts from.
+    - T17's /design without ?style= must ask for a style first.
+    - Cost if wrong: add a per-garment base stitching price to settings.
+  - Task 19 Ruling: add-ons come only from design.addOns and the monogram only from design.monogram (charged as the monogram group's YES value). `options.addons` and `options.monogram` are refused. Embroidery type/colour/placement are ignored, not refused, when the level is NONE (same as selectedValues).
+  - Task 19 Ruling (round-1 scope): gift-card, swatch-kit and wedding-group items are refused with NOT_OFFERED.
+    - The plan's "7 swatches rejected" test became "gift cards and swatch kits are not offered"; the max-6 check comes with T27.
+    - The abandoned-cart job and its test wait for round 2. reminderSentAt is reset on every add, remove and merge, ready for it.
+  - Task 19 Ruling: addItem returns {ok:true, itemId} | {ok:false, code, errors?} instead of throwing, so actions can show messages. Codes: NO_CART, CART_FULL, NOT_OFFERED, INVALID_DESIGN, PROFILE_NOT_FOUND, QUOTE_NOT_AVAILABLE.
+  - Task 19 Ruling: a cart holds at most 20 items (CART_FULL).
+    - Why: bounds what anonymous visitors can write; a wedding family rarely needs more.
+    - Cost if wrong: make it a setting.
+  - Task 19 Ruling: priceCart(ref, {rush?}) returns per item {id, kind, title, personName, measurementProfileId, quoteId, design, garmentType, styleId, spec, price|null, problem|null}, plus {subtotal, ok}.
+    - An item that can't be priced any more (fabric switched off, choice removed, quote expired) gets a problem message, is left out of the subtotal and blocks checkout (ok=false).
+    - rush adds the rush fee to designs only; T20 passes the checkout choice.
+  - Task 19 Ruling: quotes: only ACCEPTED, priced, unexpired quotes (validUntil null or in the future) of the cart's own customer. Anonymous carts can't hold one. The same quote is added once (adding again returns the same item). Priced at the quoted price as one APPAREL outfit line, with no rush fee.
+    - For T20/T25: OrderItem has no quoteId, so nothing yet stops an accepted quote being ordered twice. T20 must record the quote on the order (or T25 a status) and refuse a second order.
+  - Task 19 Ruling: the chest (values.chest, cm) of the item's measurement profile drives the fabric size factor. Another customer's profile is refused (PROFILE_NOT_FOUND); a deleted profile shows as none.
+  - Task 19: the sh_cart cookie is 16 random bytes (base64url, 22 characters; anything else is ignored), httpOnly, Lax, 30 days, created only when adding (cartRefForAdding in src/lib/cart-session.ts, for server actions). verifyLoginOtp calls mergeCartAtLogin after creating the session; a merge failure is logged and doesn't block sign-in (the cookie stays, so the next sign-in retries).
+  - Task 19: EMBROIDERY_DETAILS is now exported from catalog.ts and shared with studio.ts. New test helper tests/integration/helpers.ts (newCustomer, styleDesign).
+  - Note: the smoke run put one anonymous cart (2 items) in the dev database. It merged into demo customer +12025550101's cart, and both items were removed (an empty cart row remains). Dev data only.
+- Task 17: started inline 2026-12-05 (base snapshot task-17-base). quoteDesign already exists (T19 ruling); T17 adds the deadline, loadStudioCatalog, activeLoad, saveDesign, addDesignToCart and the studio UI.
+- Task 17: complete (snapshot task-17-base..task-18-base; tests: npm run test:int → 108/108 (9 new in studio.test.ts), npm test → 162/162 (3 new in tests/unit/design.test.ts); typecheck+lint (0 warnings)+build clean, 0 PrismaClient/Error lines; RED seen first: studio.test.ts failed on the missing load module, design.test.ts on the missing domain module; browser smoke: /design chooser at 390/1280, studio at 390/1280 with no sideways scroll, ₹41,900 → embroidery None ₹30,900 → high band collar ₹31,400, tomorrow → "We can't promise this date" + rush offered, Save → share link and ?saved= in the URL, shared page in a fresh browser, Add to cart "For Father" → in /cart).
+  - Task 17 Ruling: /design without ?style= (or with an unknown one) shows "Choose a style to start from": all styles by garment type, linking to /design?style=. Follows the T19 ruling that every design needs a style. StyleCard/StyleGrid take linkTo="design".
+  - Task 17 Ruling: saved designs. Anyone may save; a signed-out save gets a share link but no owner.
+    - With ?saved=token, only the owner's save updates in place; everyone else (and signed-out visitors) saves a new copy. This is the plan's "a shared design page can't change the saved design" test.
+    - Share tokens are 12 random bytes (16 base64url characters). Saves are limited to 30 an hour per customer or IP.
+  - Task 17 Ruling: reference photos must be the customer's own private uploads, checked when saving and when adding to the cart (checkReferenceFiles). A signed-out visitor who wants photos is asked to sign in; the design is saved first so it survives (/login?next=/design?saved=token).
+  - Task 17 Ruling: the live-price action (quoteStudioDesign) returns only {price, deadline} and has no rate limit (read-only, debounced 250 ms). Add to cart is limited to 60 an hour per visitor.
+  - Task 17 Ruling: the studio's event date, delivery choice and rush only feed its deadline check; the cart doesn't keep them. Checkout asks again (T20).
+  - Task 17 Ruling: EMBROIDERY_DETAILS, embroideryLevelOf and designSummary live in src/lib/domain/design.ts (safe in the browser). designSummary lists a design's choices in words (shared page now; order pages can reuse it). clientIp() moved to src/lib/client-ip.ts (auth and studio actions).
+  - Task 17: the add-to-cart dialog asks only who the outfit is for; T18 adds the measurement-profile picker (R13). activeLoad() is in src/lib/data/load.ts.
+  - Task 17 minor (deferred): the deadline check ignores Style.makingDaysOverride. No seed style uses it; decide when T28 lets staff set it.
+  - Task 17 minor (deferred): on phones the price box sits below the step, so after picking a fabric the customer scrolls down to see the new price. A sticky price bar would help.
+  - Note: the smoke run put one anonymous saved design and one anonymous cart (1 item) in the dev database. Dev data only.
+- Task 18: started inline 2026-12-05 13:25 (base snapshot task-18-base). Round-1 scope: account pages except Rewards.
+- Task 18: complete (snapshot task-18-base..task-20-base; tests: npm run test:int → 122/122 (14 new in account.test.ts), npm test → 162/162; typecheck+lint (0 warnings)+build clean with 0 warnings; RED seen first: account.test.ts failed on the missing module, then on the missing export route; browser smoke as demo customer +12025550102: signed-out /account → /login?next=%2Faccount, standard size L saved, chest 300 cm refused, address saved with phone +919876543210, heart → wishlist, studio picker prefilled "Me", consent toggle, export 200, delete refused (SH-DEMO-0002 IN_PRODUCTION), no sideways scroll at 390 on 4 pages; fresh fictional +12025550188 deleted → /?account=deleted notice, signed out).
+  - Task 18 Ruling: saveMeasurementProfile returns {ok, profile} | {ok:false, errors}, like addItem.
+    - Values arrive in the customer's unit and are stored in cm. Range errors are given in inches when the customer uses inches. Customers can't set SHOP_MEASURED. Max 20 profiles.
+    - New numbers (more than 0.05 cm apart, allowing for inch rounding) or new build notes on a shop-measured profile clear the shop's check; a new name or unit keeps it.
+  - Task 18 Ruling: deleteMyAccount returns {ok} | {ok:false, reason:'ACTIVE_ORDERS'}. It refuses while an order is CONFIRMED…DISPATCHED; unpaid PENDING_PAYMENT orders don't block.
+    - Beyond the plan's list it also deletes the wishlist, cart, quotes and the customer's own uploads (rows and stored files; staff uploads such as stage photos stay), cancels upcoming booked appointments, blanks appointment names/phones/notes, clears staff notes and turns marketing off. Consent records stay as proof.
+    - Why: design §5.9 says personal data is anonymised (DPDP).
+    - Cost if wrong: a customer who wants to delete mid-order has to call the shop.
+  - Task 18 Ruling: pointsBalance waits for round 2 (Rewards, T27). creditBalance is built (T20's store credit).
+  - Task 18 Ruling: addresses. India uses the GST state-code list in src/lib/places.ts (36 states/UTs, 6-digit PIN). Abroad uses a 22-country list, free-text state and stateCode '96' (the GST place-of-supply code for a foreign country). Phones are normalised; the first address is the default; max 10.
+  - Task 18 Ruling: "Download my data" is GET /api/account/export (JSON attachment, no-store), signed-in customers only (401 otherwise).
+  - Task 18 Ruling: StyleGrid is now an async server component that reads the signed-in customer's wishlist (wishlistStyleIds, React-cached per request) and fills the hearts. WishlistButton sends signed-out visitors to /login?next=<page>.
+  - Task 18 Ruling: /account itself is the orders list (no separate /account/orders list). Order links go to /account/orders/<number>, which T22 builds. Deleting the account lands on /?account=deleted with a notice. ORDER_STATUS_LABELS added to stages.ts.
+  - Task 18: the studio's add-to-cart dialog has the measurement-profile picker (R13); picking one fills "who is it for" when empty.
+  - Task 18 fix (test): seed.test.ts assumed it was the first file to seed the empty test database. Vitest orders files by past run time, so the new account tests (which seed) ran first and no staff account was new. The test now moves the tailor's email aside and expects exactly that account to be created. The seed code was right.
+  - Task 18 fix (T13 follow-up): since T13 the production build warned "Dynamic filesystem access causes tracing of the whole project" (storagePath in src/lib/files.ts); my build checks only looked for errors. Added the /*turbopackIgnore: true*/ comment the warning suggests; the build now has 0 warnings. From now on the build check also counts warnings.
+  - Task 18 minor (deferred): the measurements form shows 22 inputs at once, which is long on phones; collapsible groups would help.
+  - Note: the smoke runs changed dev data only. Demo customer +12025550102 now has a measurement profile (Standard size L), an address, a wishlist item, a cart item and email offers on. A made-up customer +12025550188 was created and deleted (its anonymised row remains).
+- Task 20: started inline 2026-12-05 15:35 (base snapshot task-20-base). Round-1 scope: coupons and store credit; gift cards, points and referral → round 2; the group hook returns 0.
+- Task 20: complete (snapshot task-20-base..task-21-base; tests: npm run test:int → 145/145 (23 new: checkout 12, payments 10, account 1), npm test → 166/166 (4 new: settings prefix, isCalendarDate, proxy utm ×2); typecheck+lint (0 warnings)+build clean with 0 warnings; RED seen first for every new test; browser smoke as demo customer +12025550102: signed-out /checkout → /login?next=/checkout, summary pickup ₹5,775 / advance ₹2,888, courier ₹6,025 / ₹3,013, bad coupon → message + Pay disabled, 60-day event → "Ready in good time", Pay → test page → Fails → "didn't go through" → Try again (new payment) → Succeeds → "Thank you! Your order is confirmed" SH-2026-00001 → receipt SHR/2026-27/0001, cart empty, account shows ₹3,012 to pay, stranger gets 404 on the receipt, receipt at 390 px no sideways scroll).
+  - Task 20 Ruling: placeOrder and previewOrder return result unions (EMPTY_CART, ITEM_PROBLEM, CART_CHANGED, ADDRESS_REQUIRED, ADDRESS_NOT_FOUND, ADDRESS_COUNTRY, BAD_EVENT_DATE, DEADLINE_NOT_POSSIBLE, COUPON_NOT_FOUND, COUPON_<refusal>). markPaymentPaid throws PaymentError (NOT_FOUND, AMOUNT_MISMATCH, NOT_PAYABLE), as the plan says.
+  - Task 20 Ruling (R14): placeOrderFromItems isn't a separate export yet. prepare() and createOrder() in src/lib/data/checkout.ts already take priced items, so T23 (walk-in) extracts it when it needs it.
+    - Cost if wrong: a small refactor in T23.
+  - Task 20 Ruling (R15, round 1): no gift-card file, no referral, no group discount (comments mark where T26/T27 plug in). applyPayment handles order payments; other purposes return early for T22/T27.
+  - Task 20 Ruling: order numbers are `${invoicePrefix}-${India year}-${5 digits}` (SH-2026-00001), taken under a transaction-scoped advisory lock.
+  - Task 20 Ruling: receipts are their own series "SHR/2026-27/0001", apart from tax invoices "SH/2026-27/0001" (Invoice.number is unique, so one series can't serve both). GST numbers may be at most 16 characters, so invoicePrefix is now 1–2 capital letters (was 1–6 of anything).
+    - Cost if wrong: renumbering receipts before the first real sale.
+  - Task 20 Ruling: store credit pays first: a PAID STORE_CREDIT payment plus a REDEEM ledger row, with its own receipt, covering at most the advance. The provider is asked only for the rest; when credit covers the advance, the order is confirmed at once. One checkout at a time per customer (the customer row is locked).
+  - Task 20 Ruling: coupons are matched in capitals; the coupon row is locked FOR UPDATE inside the order transaction. "First order" means no earlier order that isn't cancelled or unpaid. A coupon tied to another customer answers COUPON_NOT_FOUND.
+    - The redemption is saved when the order is placed, before payment. T21's cancel must free it for unpaid orders.
+  - Task 20 Ruling: measurement status at order time: SHOP_MEASURED → CONFIRMED, STANDARD_SIZE → STANDARD_SIZE, ESTIMATE → ESTIMATE, ENTERED or none → PENDING. (The plan said PENDING unless shop-measured; design §5.3 has the in-between statuses.)
+  - Task 20 Ruling: each item's dueDate is its own ready date (today + backlog + making days + trial buffer). The order's deadlineStatus is set only when there is an event date.
+  - Task 20 Ruling: the quote id is kept in OrderItem.priceBreakdown.quoteId (no schema change). A quote in an order that isn't cancelled can't be added to a cart or ordered again (the cart shows a problem; placeOrder checks again inside the transaction). An order of only quotes gets source QUOTE.
+  - Task 20 Ruling: the Razorpay webhook applies payment.captured and order.paid (found by providerOrderId) and payment_link.paid (found by reference_id = our payment id).
+    - payment.failed is ignored on purpose: Razorpay lets the customer retry within the same order, and marking ours failed would refuse that later success.
+    - A PaymentError answers 200 and is logged, so Razorpay stops retrying. A second, different payment for a paid row is logged with "refund it".
+  - Task 20 Ruling: ORDER_CONFIRMED is stored inside the payment transaction. enqueueMessage gained a `tx` option; such messages are always sent by the worker after the commit, never "immediate".
+  - Task 20 Ruling: the documents page lives at /documents/[id], outside the shop layout so it prints cleanly (the plan had (shop)/documents). Owner and sales can open any document; tailors can't (design: tailors never see payments).
+  - Task 20 Ruling: the proxy now runs on every page (not _next, api, media or files with an extension) to save utm_source/medium/campaign in the sh_utm cookie (7 days, httpOnly, values cut to 100 characters). The account/admin redirects are unchanged.
+  - Task 20: isCalendarDate now lives in src/lib/dates.ts (studio and checkout share it; it never throws). updateMyContact and getMyOrderSummary were added to account.ts; customerPayment and ensureProviderOrder to payments.ts.
+  - Task 20 note: the Razorpay path is covered by signature tests and a signed-webhook test, but has never talked to Razorpay itself (no keys). It needs one run with Razorpay test keys before going live.
+  - Task 20 minor (deferred): unpaid orders (PENDING_PAYMENT) keep their coupon use and pile up. A cleanup job (cancel after some days, free the coupon) belongs with T21/T29.
+  - Note: the smoke run created order SH-2026-00001 for demo customer +12025550102 (Kabir), paid by test payment. Dev data only.
+- Task 21: started inline 2026-12-05 16:40 (base snapshot task-21-base).

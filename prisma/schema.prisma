@@ -1,0 +1,1181 @@
+// Sherwani Hub data model. The database URL is set in prisma.config.ts (DATABASE_URL in .env).
+// Money is always whole paise (Int). Times are UTC; date-only fields use @db.Date.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Enums ──────────────────────────────────────────────────────────────────
+
+enum StaffRole {
+  OWNER
+  SALES
+  TAILOR
+}
+
+enum SessionKind {
+  CUSTOMER
+  STAFF
+}
+
+enum OtpPurpose {
+  LOGIN
+  TRACK
+}
+
+enum GarmentType {
+  SHERWANI
+  INDO_WESTERN
+  BANDHGALA
+  KURTA_SET
+  NEHRU_JACKET
+  SUIT
+}
+
+enum FabricType {
+  RAW_SILK
+  BROCADE
+  VELVET
+  JACQUARD
+  SILK
+  COTTON_SILK
+  LINEN
+  SUITING
+  CHANDERI
+  KHADI
+}
+
+enum Texture {
+  PLAIN
+  BROCADE
+  VELVET
+  JACQUARD
+  RAW_SILK
+  LINEN
+  SILK
+}
+
+enum TaxClass {
+  APPAREL
+  FOOTWEAR
+  JEWELLERY
+  TAILORING_SERVICE
+  SERVICE_FEE
+  SHIPPING
+}
+
+enum MeasurementSource {
+  ENTERED
+  STANDARD_SIZE
+  ESTIMATE
+  SHOP_MEASURED
+}
+
+enum MeasurementStatus {
+  PENDING
+  STANDARD_SIZE
+  ESTIMATE
+  CONFIRMED
+  NOT_NEEDED
+}
+
+enum Stage {
+  NEW
+  FABRIC_READY
+  CUTTING
+  EMBROIDERY
+  STITCHING
+  TRIAL_READY
+  ALTERATIONS
+  FINISHING
+  READY
+  DELIVERED
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  IN_PRODUCTION
+  READY
+  READY_FOR_PICKUP
+  DISPATCHED
+  DELIVERED
+  COMPLETED
+  CANCELLED
+}
+
+enum DeadlineStatus {
+  SAFE
+  TIGHT
+  NOT_POSSIBLE
+}
+
+enum Fulfilment {
+  PICKUP
+  COURIER_IN
+  COURIER_INTL
+}
+
+enum OrderSource {
+  WEB
+  WALK_IN
+  QUOTE
+  GROUP
+}
+
+enum ItemKind {
+  DESIGN
+  QUOTE
+  GIFT_CARD
+  SWATCH_KIT
+}
+
+enum LineKind {
+  OUTFIT
+  ADDON
+  FEE
+  SHIPPING
+}
+
+enum PaymentPurpose {
+  ADVANCE
+  BALANCE
+  FULL
+  ALTERATION
+  GIFT_CARD
+  SWATCH_KIT
+}
+
+enum PaymentMethod {
+  RAZORPAY
+  TEST
+  CASH
+  UPI_COUNTER
+  CARD_COUNTER
+  GIFT_CARD
+  STORE_CREDIT
+}
+
+enum PaymentState {
+  CREATED
+  PAID
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum RefundStatus {
+  CREATED
+  PROCESSED
+  FAILED
+}
+
+enum InvoiceKind {
+  RECEIPT
+  TAX_INVOICE
+}
+
+enum AppointmentType {
+  CONSULTATION
+  MEASUREMENT
+  TRIAL
+  PICKUP
+  VIDEO
+  HOME_VISIT
+}
+
+enum AppointmentStatus {
+  BOOKED
+  DONE
+  NO_SHOW
+  CANCELLED
+}
+
+enum QuoteStatus {
+  NEW
+  QUOTED
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+
+enum GroupPaymentMode {
+  ORGANIZER
+  SPLIT
+}
+
+enum MemberStatus {
+  INVITED
+  READY
+  ORDERED
+}
+
+enum SwatchStatus {
+  REQUESTED
+  DISPATCHED
+  DONE
+}
+
+enum CouponKind {
+  PERCENT
+  FLAT
+}
+
+enum GiftCardStatus {
+  PENDING_PAYMENT
+  ACTIVE
+  USED
+  VOID
+}
+
+enum GiftCardTxnKind {
+  ISSUE
+  REDEEM
+  REFUND
+}
+
+enum LoyaltyReason {
+  EARN
+  REDEEM
+  REFERRAL
+  ADJUST
+}
+
+enum CreditReason {
+  PRICE_DROP
+  REFUND_AS_CREDIT
+  SWATCH_KIT
+  REDEEM
+  ADJUST
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  HIDDEN
+}
+
+enum EnquiryStatus {
+  NEW
+  DONE
+}
+
+enum Channel {
+  WHATSAPP
+  SMS
+  EMAIL
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum BroadcastStatus {
+  DRAFT
+  SENT
+}
+
+enum ChatRole {
+  USER
+  ASSISTANT
+}
+
+enum ConsentKind {
+  MARKETING_WHATSAPP
+  MARKETING_EMAIL
+  ANALYTICS
+}
+
+enum AlterationStatus {
+  REQUESTED
+  IN_PROGRESS
+  READY
+  DONE
+  CANCELLED
+}
+
+enum ActorKind {
+  CUSTOMER
+  STAFF
+}
+
+enum Visibility {
+  PUBLIC
+  PRIVATE
+}
+
+// ─── People and access ──────────────────────────────────────────────────────
+
+model StaffUser {
+  id           String       @id @default(cuid())
+  name         String
+  email        String       @unique
+  passwordHash String
+  role         StaffRole
+  totpSecret   String?
+  active       Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  sessions     Session[]
+  auditLogs    AuditLog[]
+  stageEvents  StageEvent[]
+  tailorItems  OrderItem[]  @relation("TailorItems")
+}
+
+model Customer {
+  id                  String               @id @default(cuid())
+  /// E.164, e.g. +919876543210. A deleted account keeps `deleted:<id>` here.
+  phone               String               @unique
+  name                String?
+  email               String?
+  /// Staff notes. Demo rows made by the seed start with `seed:`.
+  notes               String?
+  referralCode        String               @unique
+  referredById        String?
+  referredBy          Customer?            @relation("Referral", fields: [referredById], references: [id], onDelete: SetNull)
+  referrals           Customer[]           @relation("Referral")
+  marketingWhatsapp   Boolean              @default(false)
+  marketingEmail      Boolean              @default(false)
+  deletedAt           DateTime?
+  createdAt           DateTime             @default(now())
+  sessions            Session[]
+  addresses           Address[]
+  measurementProfiles MeasurementProfile[]
+  savedDesigns        SavedDesign[]
+  wishlist            WishlistItem[]
+  cart                Cart?
+  orders              Order[]
+  appointments        Appointment[]
+  quotes              Quote[]
+  consents            ConsentRecord[]
+  loyalty             LoyaltyLedger[]
+  credits             CreditLedger[]
+  reviews             Review[]
+  files               File[]
+  organizedGroups     WeddingGroup[]
+  groupMemberships    GroupMember[]
+  chatSessions        ChatSession[]
+  swatchRequests      SwatchRequest[]
+  couponRedemptions   CouponRedemption[]
+  giftCardsBought     GiftCard[]
+}
+
+model Session {
+  id         String      @id @default(cuid())
+  /// sha256 of the cookie token; the raw token is never stored.
+  tokenHash  String      @unique
+  kind       SessionKind
+  customerId String?
+  customer   Customer?   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  staffId    String?
+  staff      StaffUser?  @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime
+  createdAt  DateTime    @default(now())
+}
+
+model OtpCode {
+  id         String     @id @default(cuid())
+  phone      String
+  purpose    OtpPurpose
+  codeHash   String
+  attempts   Int        @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime   @default(now())
+
+  @@index([phone, purpose])
+}
+
+model RateLimit {
+  key         String
+  windowStart DateTime
+  count       Int      @default(0)
+
+  @@id([key, windowStart])
+}
+
+model ConsentRecord {
+  id         String      @id @default(cuid())
+  customerId String
+  customer   Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  kind       ConsentKind
+  granted    Boolean
+  source     String
+  createdAt  DateTime    @default(now())
+}
+
+model AuditLog {
+  id        String     @id @default(cuid())
+  staffId   String?
+  staff     StaffUser? @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String
+  before    Json?
+  after     Json?
+  ip        String?
+  createdAt DateTime   @default(now())
+
+  @@index([entity, entityId])
+}
+
+/// Shop settings: one JSON value per key.
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+// ─── Files and catalogue ────────────────────────────────────────────────────
+
+model File {
+  id             String        @id @default(cuid())
+  /// Path under storage/<visibility>/.
+  key            String        @unique
+  visibility     Visibility
+  mime           String
+  size           Int
+  width          Int?
+  height         Int?
+  customerId     String?
+  customer       Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  staffId        String?
+  createdAt      DateTime      @default(now())
+  styleImages    StyleImage[]
+  quoteFiles     QuoteFile[]
+  stageMedia     StageMedia[]
+  reviewPhotos   ReviewPhoto[]
+  galleryItems   GalleryItem[]
+  blogCovers     BlogPost[]
+  fabricSwatches Fabric[]
+}
+
+model Fabric {
+  id               String        @id @default(cuid())
+  slug             String        @unique
+  name             String
+  type             FabricType
+  colourName       String
+  colourHex        String
+  colourFamily     String
+  texture          Texture
+  pricePerMetre    Int
+  stockCm          Int           @default(0)
+  lowStockCm       Int           @default(0)
+  garmentTypes     GarmentType[]
+  swatchFileId     String?
+  swatchFile       File?         @relation(fields: [swatchFileId], references: [id], onDelete: SetNull)
+  active           Boolean       @default(true)
+  isSample         Boolean       @default(false)
+  createdAt        DateTime      @default(now())
+  defaultForStyles Style[]
+}
+
+model OptionGroup {
+  id           String        @id @default(cuid())
+  code         String        @unique
+  name         String
+  step         Int
+  garmentTypes GarmentType[]
+  multi        Boolean       @default(false)
+  required     Boolean       @default(false)
+  sort         Int           @default(0)
+  helpText     String?
+  values       OptionValue[]
+}
+
+model OptionValue {
+  id           String        @id @default(cuid())
+  groupId      String
+  group        OptionGroup   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  code         String
+  label        String
+  price        Int           @default(0)
+  extraDays    Int           @default(0)
+  renderKey    String
+  /// Set only for add-ons, which get their own tax line.
+  taxClass     TaxClass?
+  /// Empty = every garment type of the group.
+  garmentTypes GarmentType[]
+  keywords     String[]
+  active       Boolean       @default(true)
+  sort         Int           @default(0)
+
+  @@unique([groupId, code])
+}
+
+model Style {
+  id                 String         @id @default(cuid())
+  slug               String         @unique
+  name               String
+  garmentType        GarmentType
+  occasions          String[]
+  description        String
+  /// Labour + trims, including GST, without fabric.
+  stitchingPrice     Int
+  defaultFabricId    String?
+  defaultFabric      Fabric?        @relation(fields: [defaultFabricId], references: [id], onDelete: SetNull)
+  /// { optionGroupCode: valueCode | valueCode[] }
+  defaultOptions     Json
+  makingDaysOverride Int?
+  featured           Boolean        @default(false)
+  active             Boolean        @default(true)
+  isSample           Boolean        @default(false)
+  seoTitle           String?
+  seoDescription     String?
+  createdAt          DateTime       @default(now())
+  images             StyleImage[]
+  wishlistedBy       WishlistItem[]
+  reviews            Review[]
+  orderItems         OrderItem[]
+  galleryItems       GalleryItem[]
+
+  @@index([garmentType, active])
+}
+
+model StyleImage {
+  id      String @id @default(cuid())
+  styleId String
+  style   Style  @relation(fields: [styleId], references: [id], onDelete: Cascade)
+  fileId  String
+  file    File   @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  alt     String
+  sort    Int    @default(0)
+}
+
+// ─── Customer data ──────────────────────────────────────────────────────────
+
+model Address {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  label      String
+  name       String
+  phone      String
+  line1      String
+  line2      String?
+  city       String
+  state      String
+  /// GST state code, e.g. "29" for Karnataka.
+  stateCode  String
+  postalCode String
+  /// ISO 3166-1 alpha-2.
+  country    String   @default("IN")
+  isDefault  Boolean  @default(false)
+}
+
+model MeasurementProfile {
+  id           String            @id @default(cuid())
+  customerId   String
+  customer     Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  name         String
+  relation     String?
+  /// "in" or "cm": how the customer sees values. `values` are always stored in cm.
+  unit         String            @default("in")
+  values       Json
+  body         Json
+  source       MeasurementSource
+  standardSize String?
+  verifiedAt   DateTime?
+  verifiedById String?
+  updatedAt    DateTime          @updatedAt
+}
+
+model SavedDesign {
+  id         String    @id @default(cuid())
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  shareToken String    @unique
+  title      String
+  design     Json
+  createdAt  DateTime  @default(now())
+}
+
+model WishlistItem {
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  styleId    String
+  style      Style    @relation(fields: [styleId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@id([customerId, styleId])
+}
+
+// ─── Buying ─────────────────────────────────────────────────────────────────
+
+model Cart {
+  id             String     @id @default(cuid())
+  customerId     String?    @unique
+  customer       Customer?  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  anonId         String?    @unique
+  updatedAt      DateTime   @updatedAt
+  reminderSentAt DateTime?
+  items          CartItem[]
+}
+
+model CartItem {
+  id                   String   @id @default(cuid())
+  cartId               String
+  cart                 Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  kind                 ItemKind
+  design               Json?
+  personName           String?
+  measurementProfileId String?
+  quoteId              String?
+  giftCard             Json?
+  swatchFabricIds      String[]
+  groupMemberId        String?
+  createdAt            DateTime @default(now())
+}
+
+model Order {
+  id                 String             @id @default(cuid())
+  number             String             @unique
+  customerId         String
+  customer           Customer           @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  status             OrderStatus        @default(PENDING_PAYMENT)
+  fulfilment         Fulfilment
+  address            Json?
+  deliveryStateCode  String?
+  eventDate          DateTime?          @db.Date
+  deadlineStatus     DeadlineStatus?
+  rush               Boolean            @default(false)
+  subtotal           Int
+  discountTotal      Int                @default(0)
+  shippingTotal      Int                @default(0)
+  taxTotal           Int
+  total              Int
+  advanceDue         Int
+  amountPaid         Int                @default(0)
+  creditIssued       Int                @default(0)
+  advancePercent     Int
+  couponId           String?
+  coupon             Coupon?            @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  groupId            String?
+  group              WeddingGroup?      @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  source             OrderSource        @default(WEB)
+  utm                Json?
+  /// Demo rows made by the seed start with `seed:`.
+  notes              String?
+  courierName        String?
+  trackingNumber     String?
+  trackingUrl        String?
+  dispatchedAt       DateTime?
+  deliveredAt        DateTime?
+  completedAt        DateTime?
+  cancelledAt        DateTime?
+  cancelReason       String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  items              OrderItem[]
+  lines              OrderLine[]
+  payments           Payment[]
+  invoices           Invoice[]
+  appointments       Appointment[]
+  couponRedemption   CouponRedemption?
+  giftCardTxns       GiftCardTxn[]
+  giftCardsPurchased GiftCard[]
+  loyalty            LoyaltyLedger[]
+  credits            CreditLedger[]
+  reviews            Review[]
+  swatchRequests     SwatchRequest[]
+
+  @@index([customerId, createdAt])
+  @@index([status])
+}
+
+model OrderItem {
+  id                String            @id @default(cuid())
+  orderId           String
+  order             Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  kind              ItemKind
+  garmentType       GarmentType?
+  styleId           String?
+  style             Style?            @relation(fields: [styleId], references: [id], onDelete: SetNull)
+  title             String
+  personName        String?
+  /// This item's own copy of the design (DesignConfig).
+  design            Json?
+  /// This item's own copy of the measurements, in cm.
+  measurements      Json?
+  measurementStatus MeasurementStatus @default(NOT_NEEDED)
+  priceBreakdown    Json
+  lineTotal         Int
+  stage             Stage?
+  tailorId          String?
+  tailor            StaffUser?        @relation("TailorItems", fields: [tailorId], references: [id], onDelete: SetNull)
+  dueDate           DateTime?         @db.Date
+  trialDate         DateTime?         @db.Date
+  hasEmbroidery     Boolean           @default(false)
+  /// Optimistic lock: every update checks and increments it.
+  version           Int               @default(1)
+  createdAt         DateTime          @default(now())
+  lines             OrderLine[]
+  stageEvents       StageEvent[]
+  changes           ItemChange[]
+  alterations       AlterationJob[]
+  groupMember       GroupMember?
+
+  @@index([stage, dueDate])
+}
+
+/// One taxable piece of an order (see design §5.6).
+model OrderLine {
+  id          String     @id @default(cuid())
+  orderId     String
+  order       Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItemId String?
+  orderItem   OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  kind        LineKind
+  label       String
+  taxClass    TaxClass
+  hsn         String
+  /// Including GST, after discounts.
+  amount      Int
+  taxable     Int
+  /// Basis points: 500 = 5%.
+  rateBp      Int
+  cgst        Int
+  sgst        Int
+  igst        Int
+}
+
+model StageEvent {
+  id              String       @id @default(cuid())
+  orderItemId     String
+  orderItem       OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  fromStage       Stage?
+  toStage         Stage
+  staffId         String?
+  staff           StaffUser?   @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  note            String?
+  customerVisible Boolean      @default(true)
+  createdAt       DateTime     @default(now())
+  media           StageMedia[]
+}
+
+model StageMedia {
+  id           String     @id @default(cuid())
+  stageEventId String
+  stageEvent   StageEvent @relation(fields: [stageEventId], references: [id], onDelete: Cascade)
+  fileId       String
+  file         File       @relation(fields: [fileId], references: [id], onDelete: Cascade)
+}
+
+model ItemChange {
+  id          String    @id @default(cuid())
+  orderItemId String
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  actorKind   ActorKind
+  actorId     String
+  before      Json
+  after       Json
+  priceDelta  Int
+  reason      String?
+  createdAt   DateTime  @default(now())
+}
+
+model AlterationJob {
+  id          String           @id @default(cuid())
+  orderItemId String
+  orderItem   OrderItem        @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  status      AlterationStatus @default(REQUESTED)
+  description String
+  free        Boolean
+  price       Int              @default(0)
+  requestedBy ActorKind
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  payments    Payment[]
+}
+
+model Payment {
+  id                String         @id @default(cuid())
+  orderId           String?
+  order             Order?         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  alterationJobId   String?
+  alterationJob     AlterationJob? @relation(fields: [alterationJobId], references: [id], onDelete: SetNull)
+  /// The gift card used to pay (method GIFT_CARD).
+  giftCardId        String?
+  giftCard          GiftCard?      @relation(fields: [giftCardId], references: [id], onDelete: SetNull)
+  purpose           PaymentPurpose
+  method            PaymentMethod
+  amount            Int
+  status            PaymentState   @default(CREATED)
+  providerOrderId   String?        @unique
+  providerPaymentId String?        @unique
+  providerLinkId    String?
+  raw               Json?
+  recordedById      String?
+  paidAt            DateTime?
+  createdAt         DateTime       @default(now())
+  refunds           Refund[]
+  invoices          Invoice[]
+
+  @@index([orderId])
+}
+
+model Refund {
+  id               String       @id @default(cuid())
+  paymentId        String
+  payment          Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  amount           Int
+  reason           String
+  providerRefundId String?
+  status           RefundStatus @default(CREATED)
+  staffId          String
+  createdAt        DateTime     @default(now())
+}
+
+/// Receipts and GST tax invoices. Kept even if their order goes (the law requires it).
+model Invoice {
+  id            String      @id @default(cuid())
+  orderId       String?
+  order         Order?      @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  paymentId     String?
+  payment       Payment?    @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  kind          InvoiceKind
+  number        String      @unique
+  financialYear String
+  data          Json
+  issuedAt      DateTime    @default(now())
+}
+
+model InvoiceCounter {
+  financialYear String
+  kind          InvoiceKind
+  next          Int
+
+  @@id([financialYear, kind])
+}
+
+// ─── Services ───────────────────────────────────────────────────────────────
+
+model Appointment {
+  id             String            @id @default(cuid())
+  customerId     String?
+  customer       Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  name           String
+  phone          String
+  type           AppointmentType
+  startsAt       DateTime
+  endsAt         DateTime
+  status         AppointmentStatus @default(BOOKED)
+  orderId        String?
+  order          Order?            @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  videoUrl       String?
+  address        Json?
+  fee            Int               @default(0)
+  notes          String?
+  reminderSentAt DateTime?
+  createdAt      DateTime          @default(now())
+
+  @@index([startsAt])
+}
+
+model BlockedDate {
+  id     String   @id @default(cuid())
+  date   DateTime @unique @db.Date
+  reason String
+}
+
+model Quote {
+  id          String       @id @default(cuid())
+  customerId  String
+  customer    Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  garmentType GarmentType?
+  description String
+  budgetMin   Int?
+  budgetMax   Int?
+  eventDate   DateTime?    @db.Date
+  status      QuoteStatus  @default(NEW)
+  price       Int?
+  makingDays  Int?
+  staffNote   String?
+  validUntil  DateTime?
+  createdAt   DateTime     @default(now())
+  files       QuoteFile[]
+}
+
+model QuoteFile {
+  quoteId String
+  quote   Quote  @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  fileId  String
+  file    File   @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@id([quoteId, fileId])
+}
+
+model WeddingGroup {
+  id              String           @id @default(cuid())
+  organizerId     String
+  organizer       Customer         @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  name            String
+  weddingDate     DateTime         @db.Date
+  events          Json
+  themeHexes      String[]
+  allowedStyleIds String[]
+  paymentMode     GroupPaymentMode
+  inviteToken     String           @unique
+  createdAt       DateTime         @default(now())
+  members         GroupMember[]
+  orders          Order[]
+}
+
+model GroupMember {
+  id                   String       @id @default(cuid())
+  groupId              String
+  group                WeddingGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  customerId           String?
+  customer             Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  name                 String
+  role                 String
+  phone                String?
+  design               Json?
+  measurementProfileId String?
+  status               MemberStatus @default(INVITED)
+  orderItemId          String?      @unique
+  orderItem            OrderItem?   @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  createdAt            DateTime     @default(now())
+}
+
+model SwatchRequest {
+  id         String       @id @default(cuid())
+  customerId String
+  customer   Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orderId    String
+  order      Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  fabricIds  String[]
+  status     SwatchStatus @default(REQUESTED)
+  couponId   String?
+  createdAt  DateTime     @default(now())
+}
+
+// ─── Discounts and rewards ──────────────────────────────────────────────────
+
+model Coupon {
+  id               String             @id @default(cuid())
+  code             String             @unique
+  kind             CouponKind
+  /// Percent (10 = 10%) or flat paise.
+  value            Int
+  minOrder         Int                @default(0)
+  maxDiscount      Int?
+  startsAt         DateTime?
+  endsAt           DateTime?
+  usageLimit       Int?
+  perCustomerLimit Int?
+  firstOrderOnly   Boolean            @default(false)
+  /// Set when only one customer may use it (e.g. swatch-kit credit).
+  customerId       String?
+  active           Boolean            @default(true)
+  isSample         Boolean            @default(false)
+  createdAt        DateTime           @default(now())
+  redemptions      CouponRedemption[]
+  orders           Order[]
+}
+
+model CouponRedemption {
+  id         String   @id @default(cuid())
+  couponId   String
+  coupon     Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  orderId    String   @unique
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  amount     Int
+  createdAt  DateTime @default(now())
+}
+
+model GiftCard {
+  id              String         @id @default(cuid())
+  /// sha256 of the code; the code itself is never stored.
+  codeHash        String         @unique
+  last4           String
+  initialAmount   Int
+  balance         Int
+  purchaserId     String?
+  purchaser       Customer?      @relation(fields: [purchaserId], references: [id], onDelete: SetNull)
+  recipientName   String
+  recipientPhone  String
+  message         String?
+  expiresAt       DateTime?
+  status          GiftCardStatus @default(PENDING_PAYMENT)
+  purchaseOrderId String?
+  purchaseOrder   Order?         @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  createdAt       DateTime       @default(now())
+  txns            GiftCardTxn[]
+  payments        Payment[]
+}
+
+model GiftCardTxn {
+  id         String          @id @default(cuid())
+  giftCardId String
+  giftCard   GiftCard        @relation(fields: [giftCardId], references: [id], onDelete: Cascade)
+  orderId    String?
+  order      Order?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  amount     Int
+  kind       GiftCardTxnKind
+  createdAt  DateTime        @default(now())
+}
+
+model LoyaltyLedger {
+  id         String        @id @default(cuid())
+  customerId String
+  customer   Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  points     Int
+  reason     LoyaltyReason
+  orderId    String?
+  order      Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  createdAt  DateTime      @default(now())
+
+  @@unique([orderId, reason])
+}
+
+model CreditLedger {
+  id         String       @id @default(cuid())
+  customerId String
+  customer   Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  /// Positive adds store credit, negative spends it.
+  amount     Int
+  reason     CreditReason
+  orderId    String?
+  order      Order?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  createdAt  DateTime     @default(now())
+}
+
+// ─── Content ────────────────────────────────────────────────────────────────
+
+model Review {
+  id         String        @id @default(cuid())
+  customerId String?
+  customer   Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  orderId    String?
+  order      Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  styleId    String?
+  style      Style?        @relation(fields: [styleId], references: [id], onDelete: SetNull)
+  /// Name shown with the review (first name only).
+  authorName String
+  rating     Int
+  title      String
+  body       String
+  status     ReviewStatus  @default(PENDING)
+  isSample   Boolean       @default(false)
+  createdAt  DateTime      @default(now())
+  photos     ReviewPhoto[]
+}
+
+model ReviewPhoto {
+  reviewId String
+  review   Review @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  fileId   String
+  file     File   @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@id([reviewId, fileId])
+}
+
+model GalleryItem {
+  id               String  @id @default(cuid())
+  title            String
+  fileId           String?
+  file             File?   @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  styleId          String?
+  style            Style?  @relation(fields: [styleId], references: [id], onDelete: SetNull)
+  consentConfirmed Boolean @default(false)
+  isSample         Boolean @default(false)
+  sort             Int     @default(0)
+}
+
+model BlogPost {
+  id          String    @id @default(cuid())
+  slug        String    @unique
+  title       String
+  excerpt     String
+  /// Markdown.
+  body        String
+  coverFileId String?
+  coverFile   File?     @relation(fields: [coverFileId], references: [id], onDelete: SetNull)
+  publishedAt DateTime?
+  isSample    Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+}
+
+model FaqItem {
+  id       String  @id @default(cuid())
+  question String
+  answer   String
+  category String
+  sort     Int     @default(0)
+  isSample Boolean @default(false)
+}
+
+model Enquiry {
+  id        String        @id @default(cuid())
+  name      String
+  phone     String
+  email     String?
+  message   String
+  status    EnquiryStatus @default(NEW)
+  createdAt DateTime      @default(now())
+}
+
+// ─── Messaging ──────────────────────────────────────────────────────────────
+
+/// The outbox: every WhatsApp/SMS/email, with the exact text sent.
+model Notification {
+  id                String             @id @default(cuid())
+  channel           Channel
+  to                String
+  template          String
+  vars              Json
+  body              String
+  status            NotificationStatus @default(PENDING)
+  provider          String?
+  providerMessageId String?
+  error             String?
+  attempts          Int                @default(0)
+  sendAfter         DateTime           @default(now())
+  sentAt            DateTime?
+  customerId        String?
+  orderId           String?
+  marketing         Boolean            @default(false)
+  createdAt         DateTime           @default(now())
+
+  @@index([status, sendAfter])
+}
+
+model Broadcast {
+  id          String          @id @default(cuid())
+  title       String
+  body        String
+  channel     Channel
+  status      BroadcastStatus @default(DRAFT)
+  sentCount   Int             @default(0)
+  createdById String
+  createdAt   DateTime        @default(now())
+}
+
+model ChatSession {
+  id         String        @id @default(cuid())
+  customerId String?
+  customer   Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  anonId     String?
+  createdAt  DateTime      @default(now())
+  messages   ChatMessage[]
+}
+
+model ChatMessage {
+  id        String      @id @default(cuid())
+  sessionId String
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role      ChatRole
+  content   String
+  createdAt DateTime    @default(now())
+}
