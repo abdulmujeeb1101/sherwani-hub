@@ -47,8 +47,9 @@
 - **Hooks** (`.claude/settings.json`, 2026-12-18): a guard blocks risky shell commands (force push,
   package installs, deleting the database); each edited file is linted; a turn can't end until
   typecheck + lint (0 warnings) + unit tests pass, with at most 2 fix attempts before stopping to ask.
-- **The user steers from the phone (Remote Control):** finish one task, report, and wait for the
-  go-ahead before the next.
+- **The user steers from the phone (Remote Control):** work through the tasks one after another,
+  committing each, until the user says stop. No time limit (removed 2026-12-19). Stop early only when
+  blocked on a decision only the user can make, or when the 2-attempt fix limit is hit.
 - **Script runner** (R2): scripts that must run before `.env` exists, or that don't import app code,
   are plain `.mjs` files run with plain `node`. Scripts that import app code (`scripts/worker.ts`,
   `prisma/seed.ts`) use tsx. npm scripts that need env vars use `node --env-file-if-exists=.env …`.

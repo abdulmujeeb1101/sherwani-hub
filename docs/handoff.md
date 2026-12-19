@@ -7,7 +7,7 @@ Start here next time. Say to Claude: **"Continue Sherwani Hub from docs/handoff.
 - **Round 1 (core) is in progress: 21 of 31 tasks done.** Scope: `docs/plan.md`, section "Round 1 (core) scope".
 - **Mode:** Claude builds the tasks itself (no helper per task), tests first, one full review at the end.
 - **Where:** the Linux server, `/home/toudev/abdul_workspace/sherwani-hub`, in git (branch `main`, local only until GitHub is connected).
-- **How the user works:** from the phone (Claude Remote Control). One task at a time, then report and wait.
+- **How the user works:** from the phone (Claude Remote Control). Keep going task after task (commit each) until the user says stop (2026-12-19).
 - **Running:** nothing. No dev server and no database.
 - **Next:** Task 22 (tracking, order changes, alterations).
 
@@ -67,8 +67,8 @@ staff owner@/sales@/tailor@sherwanihub.local with the passwords in `.env` (DEMO_
 - Git: one local commit per task. Push only to the user's own GitHub once connected; never force-push.
 - Install or uninstall nothing without asking first. Everything stays in this folder.
 - Keep `docs/project-log.md` updated.
-- Stop before 10 PM with a handoff like this one. Check the clock (`date`) after every step, and start
-  wrapping up at 9:30 PM.
+- No time limit (the 10 PM / 9:30 PM rule was removed by the user on 2026-12-19). Keep this handoff
+  current after every task.
 
 ## Before going live (things only the shop can do; some take weeks)
 
