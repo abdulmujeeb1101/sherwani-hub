@@ -16,6 +16,11 @@ section. Dates are in India time.
 | 2026-11-28 | npm's download cache, which now also holds the files of every installed package | `.cache\npm\` | 1.2 GB in total (was 176 MB) | delete `.cache\npm` (npm downloads again when needed) |
 | 2026-11-28 | Playwright's test browsers: Chrome for Testing 159 (453 MB), its headless shell (288 MB), FFmpeg, winldd. Bigger than the design's 150–300 MB estimate, because `install chromium` also fetches the headless shell. | `.cache\ms-playwright\` | 744 MB | delete `.cache\ms-playwright` (`npm run e2e:install` puts it back) |
 | 2026-11-28 | The local database's files (PostgreSQL 17, made by the first `npm run setup`): the `sherwani` dev database and the `sherwani_test` test database. Not a program; it grows with the data. | `.data\postgres\` | 72 MB | stop the app, then delete `.data\` (all data is lost; `npm run setup` makes a new, empty database) |
+| 2026-12-18 | **Linux server:** `npm install` again, for Linux. Same 32 packages at the same pinned versions (`package-lock.json` unchanged since 2026-11-28), 659 packages with sub-packages. The Linux builds replace the Windows ones: Next.js compiler `@next/swc-linux-x64-gnu` 97 MB, `@embedded-postgres/linux-x64` 60 MB, plus Linux builds of sharp, esbuild, lightningcss and Tailwind. | `node_modules/` | 1.0 GB | delete `node_modules/` (`npm install` puts it back) |
+| 2026-12-18 | **Linux server:** npm's download cache from that install | `.cache/npm/` | 251 MB | delete `.cache/npm` |
+| 2026-12-18 | **Linux server:** a new, empty local database made by `npm run setup` (PostgreSQL 17 files; grows with the data) | `.data/postgres/` | 77 MB | stop the app, then delete it (all dev data is lost) |
+| 2026-12-18 | **Linux server:** the laptop's database files, copied over and kept aside (not used) | `.data/postgres-from-windows/` | 78 MB | delete it when no longer needed |
+| 2026-12-18 | **Linux server:** photos uploaded by the database tests | `.cache/test-storage/` | 0.4 MB | delete it; the tests make it again |
 
 **The 32 npm packages (installed 2026-11-28).** Size is each package's own folder. Large program
 files that come as separate sub-packages are named in Notes. Everything is counted in the
