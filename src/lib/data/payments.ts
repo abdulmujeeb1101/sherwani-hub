@@ -33,12 +33,20 @@ const appUrl = () => process.env.APP_URL ?? 'http://localhost:3000'
 /**
  * Marks a payment paid and applies it to its order. Idempotent: the same payment reported again
  * (a webhook and the browser both, or twice at once) returns ALREADY_APPLIED and changes nothing.
+ *
+ * A Razorpay capture for a payment we had already closed (money taken at the counter, the order
+ * changed or cancelled while the customer's payment window was open) is still real money: it is
+ * kept, and applyPayment lines up a refund for whatever the order no longer needs.
  */
 export async function markPaymentPaid(paymentId: string, evidence: PaymentEvidence): Promise<'APPLIED' | 'ALREADY_APPLIED'> {
   return db.$transaction(
     async (tx) => {
-      const payment = await tx.payment.findUnique({ where: { id: paymentId } })
-      if (!payment) throw new PaymentError('NOT_FOUND')
+      const found = await tx.payment.findUnique({ where: { id: paymentId }, select: { orderId: true } })
+      if (!found) throw new PaymentError('NOT_FOUND')
+      // The order first, then the payment: the same order as the counter and cancel paths, so two
+      // of them at once wait for each other instead of deadlocking.
+      if (found.orderId) await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${found.orderId} FOR UPDATE`
+      const payment = await tx.payment.findUniqueOrThrow({ where: { id: paymentId } })
       if (payment.status === 'PAID') {
         if (evidence.providerPaymentId && payment.providerPaymentId && evidence.providerPaymentId !== payment.providerPaymentId) {
           // A second, different payment for something already paid: the money needs refunding.
@@ -46,12 +54,13 @@ export async function markPaymentPaid(paymentId: string, evidence: PaymentEviden
         }
         return 'ALREADY_APPLIED'
       }
-      if (payment.status !== 'CREATED') throw new PaymentError('NOT_PAYABLE')
+      const lateCapture = payment.status === 'FAILED' && evidence.method === 'RAZORPAY' && Boolean(evidence.providerPaymentId)
+      if (payment.status !== 'CREATED' && !lateCapture) throw new PaymentError('NOT_PAYABLE')
       if (evidence.amount !== payment.amount) throw new PaymentError('AMOUNT_MISMATCH')
 
-      // Only one report can move it from CREATED; a second one waits for the row and finds it PAID.
+      // Only one report can move it on; a second one waits for the row and finds it PAID.
       const { count } = await tx.payment.updateMany({
-        where: { id: paymentId, status: 'CREATED' },
+        where: { id: paymentId, status: payment.status },
         data: {
           status: 'PAID',
           paidAt: new Date(),
@@ -85,10 +94,25 @@ export async function applyPayment(tx: Tx, paymentId: string): Promise<void> {
     await issueReceipt(tx, payment.id)
     return
   }
+  await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${payment.orderId} FOR UPDATE`
   const before = await tx.order.findUniqueOrThrow({ where: { id: payment.orderId } })
+  // Never more than the order still needs: the rest is lined up as a refund for the owner to send
+  // (Admin → the order → Refunds), e.g. an old link paid after the money was taken at the counter.
+  const owed = before.status === 'CANCELLED' ? 0 : Math.max(0, before.total - before.amountPaid)
+  const kept = Math.min(payment.amount, owed)
+  if (kept < payment.amount) {
+    await tx.refund.create({
+      data: {
+        paymentId: payment.id,
+        amount: payment.amount - kept,
+        reason: before.status === 'CANCELLED' ? 'Paid after the order was cancelled' : 'Paid more than was owed',
+        status: 'CREATED',
+      },
+    })
+  }
   const order = await tx.order.update({
     where: { id: before.id },
-    data: { amountPaid: { increment: payment.amount } },
+    data: { amountPaid: { increment: kept } },
     include: { items: { select: { stage: true } }, customer: true },
   })
   const status = deriveOrderStatus({
@@ -106,7 +130,7 @@ export async function applyPayment(tx: Tx, paymentId: string): Promise<void> {
   await issueReceipt(tx, payment.id)
   await completeOrderIfDone(order.id, tx)
 
-  if (before.status === 'PENDING_PAYMENT' && status !== 'PENDING_PAYMENT' && !order.customer.deletedAt) {
+  if (before.status === 'PENDING_PAYMENT' && status !== 'PENDING_PAYMENT' && status !== 'CANCELLED' && !order.customer.deletedAt) {
     await enqueueMessage(
       {
         channel: 'WHATSAPP',
@@ -149,15 +173,17 @@ export async function retryPayment(
     const due = dueNow(order)
     if (order.status !== 'PENDING_PAYMENT' || due === 0) return { ok: false, code: 'NOTHING_DUE' }
     const open = await tx.payment.findFirst({ where: { orderId, status: 'CREATED', amount: due }, orderBy: { createdAt: 'desc' } })
-    if (open) return { ok: true, paymentId: open.id }
-    const payment = await tx.payment.create({
-      data: {
-        orderId,
-        purpose: order.advanceDue >= order.total ? 'FULL' : 'ADVANCE',
-        method: paymentProvider().name,
-        amount: due,
-      },
-    })
+    const payment =
+      open ??
+      (await tx.payment.create({
+        data: {
+          orderId,
+          purpose: order.advanceDue >= order.total ? 'FULL' : 'ADVANCE',
+          method: paymentProvider().name,
+          amount: due,
+        },
+      }))
+    await closeOtherLinks(tx, orderId, payment.id)
     return { ok: true, paymentId: payment.id }
   })
 }
@@ -167,16 +193,32 @@ export async function retryPayment(
  * Razorpay (or the stand-in), so it works without Razorpay payment links. Reuses an open one.
  */
 export async function balancePaymentLink(orderId: string): Promise<{ paymentId: string; url: string; balance: number } | null> {
-  const order = await db.order.findUniqueOrThrow({ where: { id: orderId } })
-  const balance = order.total - order.amountPaid
-  if (balance <= 0 || order.status === 'CANCELLED') return null
-  const open = await db.payment.findFirst({
-    where: { orderId, purpose: 'BALANCE', status: 'CREATED', amount: balance },
-    orderBy: { createdAt: 'desc' },
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`
+    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId } })
+    const balance = order.total - order.amountPaid
+    if (balance <= 0 || order.status === 'CANCELLED') return null
+    const open = await tx.payment.findFirst({
+      where: { orderId, purpose: 'BALANCE', status: 'CREATED', amount: balance },
+      orderBy: { createdAt: 'desc' },
+    })
+    const payment =
+      open ?? (await tx.payment.create({ data: { orderId, purpose: 'BALANCE', method: paymentProvider().name, amount: balance } }))
+    await closeOtherLinks(tx, orderId, payment.id)
+    return { paymentId: payment.id, url: `${appUrl()}/pay/${payment.id}`, balance }
   })
-  const payment =
-    open ?? (await db.payment.create({ data: { orderId, purpose: 'BALANCE', method: paymentProvider().name, amount: balance } }))
-  return { paymentId: payment.id, url: `${appUrl()}/pay/${payment.id}`, balance }
+}
+
+/**
+ * Closes an order's open payment links (except `keep`), so an old link for an old amount can't be
+ * paid as well. A customer who pays one anyway still gets their money applied or refunded
+ * (markPaymentPaid). Alteration payments are separate and stay open.
+ */
+export async function closeOtherLinks(tx: Tx, orderId: string, keep?: string): Promise<void> {
+  await tx.payment.updateMany({
+    where: { orderId, status: 'CREATED', purpose: { not: 'ALTERATION' }, ...(keep ? { id: { not: keep } } : {}) },
+    data: { status: 'FAILED' },
+  })
 }
 
 /** A payment of one of this customer's own orders, or null. */

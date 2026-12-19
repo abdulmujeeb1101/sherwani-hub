@@ -149,7 +149,8 @@ export async function changeItem(itemId: string, patch: ChangePatch, actor: Chan
         if (!isRupees(amount) || amount === 0) throw new OrderActionError('BAD_INPUT')
         if (!reason) throw new OrderActionError('REASON_REQUIRED')
         const role = actor.kind === 'STAFF' ? actor.staff.role : 'TAILOR'
-        if (!adjustmentAllowed(role, amount, item.lineTotal, settings.policies.salesMaxDiscountPercent)) throw new OrderActionError('LIMIT')
+        const priceBefore = effectiveItemPrice(base, extras)?.total ?? item.lineTotal
+        if (!adjustmentAllowed(role, amount, adjustments, priceBefore, settings.policies.salesMaxDiscountPercent)) throw new OrderActionError('LIMIT')
         adjustments.push({ amount, reason: reason.slice(0, 300) })
       }
 

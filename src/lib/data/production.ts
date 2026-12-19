@@ -27,6 +27,9 @@ export type OrderActionCode =
   | 'BAD_INPUT'
   | 'NOT_EDITABLE'
   | 'LIMIT'
+  | 'USE_HAND_OVER'
+  | 'ALREADY_DONE'
+  | 'REFUND_FAILED'
 
 export class OrderActionError extends Error {
   constructor(readonly code: OrderActionCode) {
@@ -57,6 +60,8 @@ export async function moveStage(itemId: string, to: Stage, actor: StaffUser, opt
     const order = item.order
     if (order.status === 'CANCELLED') throw new OrderActionError('ORDER_CANCELLED')
     if (order.status === 'PENDING_PAYMENT') throw new OrderActionError('AWAITING_PAYMENT')
+    // Delivery goes through the hand-over (markDelivered), which issues the GST tax invoice.
+    if (to === 'DELIVERED') throw new OrderActionError('USE_HAND_OVER')
     const check = canTransition(item.stage, to, {
       role: actor.role,
       hasEmbroidery: item.hasEmbroidery,

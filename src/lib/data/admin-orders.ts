@@ -6,7 +6,7 @@ import { db } from '@/lib/db'
 import { can } from '@/lib/auth/permissions'
 import { completeOrderIfDone } from '@/lib/data/completion'
 import { issueTaxInvoice } from '@/lib/data/documents'
-import { applyPayment, balancePaymentLink } from '@/lib/data/payments'
+import { applyPayment, balancePaymentLink, closeOtherLinks } from '@/lib/data/payments'
 import { alterationsUntil, OrderActionError } from '@/lib/data/production'
 import { canTransition, deriveOrderStatus, STAGES } from '@/lib/domain/stages'
 import { enqueueMessage } from '@/lib/integrations/messaging/outbox'
@@ -104,14 +104,14 @@ export function getOrderForStaff(id: string) {
 
 const OFFLINE_METHODS = ['CASH', 'UPI_COUNTER', 'CARD_COUNTER'] as const satisfies readonly PaymentMethod[]
 
-/** Cash, or UPI/card at the counter. Never more than is still owed. */
+/** Cash, or UPI/card at the counter, in whole rupees. Never more than is still owed. */
 export async function recordOfflinePayment(
   orderId: string,
   input: { method: (typeof OFFLINE_METHODS)[number]; amount: number },
   staff: StaffUser,
 ): Promise<void> {
   requireCan(staff, 'orders.write')
-  if (!OFFLINE_METHODS.includes(input.method) || !Number.isInteger(input.amount) || input.amount <= 0) {
+  if (!OFFLINE_METHODS.includes(input.method) || !Number.isInteger(input.amount) || input.amount <= 0 || input.amount % 100 !== 0) {
     throw new OrderActionError('BAD_INPUT')
   }
   await db.$transaction(async (tx) => {
@@ -132,6 +132,8 @@ export async function recordOfflinePayment(
       },
     })
     await applyPayment(tx, payment.id)
+    // Links sent earlier are for an amount that is no longer owed.
+    await closeOtherLinks(tx, orderId)
     await audit(tx, staff, 'payment.record', orderId, { method: input.method, amount: input.amount })
   })
 }
@@ -170,8 +172,16 @@ const Tracking = z.object({
   trackingUrl: z.union([z.literal(''), z.url().max(300)]).optional(),
 })
 
-/** A courier order goes out: tracking details, status DISPATCHED, and a message with the link. */
-export async function setTracking(orderId: string, input: z.input<typeof Tracking>, staff: StaffUser): Promise<void> {
+/**
+ * A courier order goes out: tracking details, status DISPATCHED, and a message with the link.
+ * Like handing over, it needs the balance paid; only the owner can override, with a reason.
+ */
+export async function setTracking(
+  orderId: string,
+  input: z.input<typeof Tracking>,
+  staff: StaffUser,
+  opts: { override?: boolean; reason?: string } = {},
+): Promise<void> {
   requireCan(staff, 'orders.write')
   const parsed = Tracking.safeParse(input)
   if (!parsed.success) throw new OrderActionError('BAD_INPUT')
@@ -184,6 +194,11 @@ export async function setTracking(orderId: string, input: z.input<typeof Trackin
     if (order.status === 'CANCELLED') throw new OrderActionError('ORDER_CANCELLED')
     if (order.fulfilment === 'PICKUP') throw new OrderActionError('NOT_COURIER')
     if (!order.items.every((i) => i.stage === null || i.stage === 'READY')) throw new OrderActionError('NOT_READY')
+    const balanceDue = Math.max(0, order.total - order.amountPaid)
+    if (balanceDue > 0) {
+      if (staff.role !== 'OWNER' || !opts.override) throw new OrderActionError('BALANCE_DUE')
+      if (!opts.reason?.trim()) throw new OrderActionError('REASON_REQUIRED')
+    }
     const status = deriveOrderStatus({
       cancelled: false,
       amountPaid: order.amountPaid,
@@ -210,7 +225,11 @@ export async function setTracking(orderId: string, input: z.input<typeof Trackin
         { tx },
       )
     }
-    await audit(tx, staff, 'order.dispatch', orderId, { courierName: t.courierName, trackingNumber: t.trackingNumber })
+    await audit(tx, staff, 'order.dispatch', orderId, {
+      courierName: t.courierName,
+      trackingNumber: t.trackingNumber,
+      ...(balanceDue > 0 ? { override: true, reason: opts.reason?.trim(), balanceDue } : {}),
+    })
     return order
   })
   void order
@@ -286,8 +305,10 @@ export async function markDelivered(orderId: string, staff: StaffUser, opts: { o
 // ─── Cancelling ───────────────────────────────────────────────────────────────
 
 /**
- * Owner only. Before the "free cancellation" stage (cutting, by default) what was paid goes back,
- * as a refund or as store credit; after it, the advance is kept. The coupon use is freed.
+ * Owner only. Before the "free cancellation" stage (cutting, by default) everything paid goes
+ * back; after it, the advance is kept and anything paid beyond it goes back. Money goes back as
+ * store credit or as a refund (online payments through Razorpay at once; cash and counter
+ * payments are lined up for the owner to hand back and tick off). The coupon use is freed.
  */
 export async function cancelOrder(orderId: string, staff: StaffUser, opts: { reason: string; refund: 'CREDIT' | 'REFUND' }): Promise<void> {
   if (staff.role !== 'OWNER') throw new OrderActionError('NOT_ALLOWED')
@@ -296,55 +317,101 @@ export async function cancelOrder(orderId: string, staff: StaffUser, opts: { rea
   const { policies } = await getSettings()
   const freeBefore = STAGES.indexOf(policies.freeCancelBefore)
 
-  const refunds = await db.$transaction(async (tx) => {
+  const toSend = await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`
-    const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: true, payments: true } })
+    const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: true, payments: { include: { refunds: true } } } })
     if (!order) throw new OrderActionError('NOT_FOUND')
     if (order.status === 'CANCELLED') throw new OrderActionError('ORDER_CANCELLED')
     if (order.status === 'DELIVERED' || order.status === 'COMPLETED') throw new OrderActionError('NOT_ALLOWED')
     const started = order.items.some((i) => i.stage !== null && STAGES.indexOf(i.stage) >= freeBefore)
+    // What the order still holds (a price drop may already have turned part of it into credit),
+    // less the advance once work has started.
+    const giveBack = started ? Math.max(0, order.amountPaid - order.advanceDue) : order.amountPaid
 
-    const toRefund: { paymentId: string; providerPaymentId: string | null; amount: number }[] = []
-    if (!started && order.amountPaid > 0) {
-      // Give back what the order still holds: a price drop may already have turned part of what was
-      // paid into store credit (amountPaid went down then). Store credit goes back as credit first.
-      let left = order.amountPaid
+    const refundIds: string[] = []
+    if (giveBack > 0) {
+      let left = giveBack
       let creditBack = 0
+      // Store credit goes back as credit first; then the newest payments.
       const paid = order.payments
         .filter((x) => x.status === 'PAID' && x.purpose !== 'ALTERATION')
-        .sort((a, b) => Number(b.method === 'STORE_CREDIT') - Number(a.method === 'STORE_CREDIT'))
+        .sort((a, b) => Number(b.method === 'STORE_CREDIT') - Number(a.method === 'STORE_CREDIT') || b.createdAt.getTime() - a.createdAt.getTime())
       for (const p of paid) {
-        const amount = Math.min(p.amount, left)
-        if (amount <= 0) break
+        const refundable = p.amount - p.refunds.filter((r) => r.status !== 'FAILED').reduce((s, r) => s + r.amount, 0)
+        const amount = Math.min(refundable, left)
+        if (amount <= 0) continue
         left -= amount
         if (opts.refund === 'CREDIT' || p.method === 'STORE_CREDIT') {
           creditBack += amount
           continue
         }
-        await tx.refund.create({
-          data: { paymentId: p.id, amount, reason, staffId: staff.id, status: p.method === 'TEST' ? 'PROCESSED' : 'CREATED' },
-        })
-        if (p.method === 'RAZORPAY' && p.providerPaymentId) toRefund.push({ paymentId: p.id, providerPaymentId: p.providerPaymentId, amount })
-        else await tx.payment.update({ where: { id: p.id }, data: { status: 'REFUNDED' } })
+        const refund = await tx.refund.create({ data: { paymentId: p.id, amount, reason, staffId: staff.id, status: 'CREATED' } })
+        refundIds.push(refund.id)
+        if (left <= 0) break
       }
       if (creditBack > 0) await tx.creditLedger.create({ data: { customerId: order.customerId, amount: creditBack, reason: 'REFUND_AS_CREDIT', orderId } })
     }
-    await tx.payment.updateMany({ where: { orderId, status: 'CREATED' }, data: { status: 'FAILED' } })
+    await closeOtherLinks(tx, orderId)
     await tx.couponRedemption.deleteMany({ where: { orderId } })
     await tx.order.update({ where: { id: orderId }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: reason } })
-    await audit(tx, staff, 'order.cancel', orderId, { reason, refund: started ? 'NONE (work had started)' : opts.refund })
-    return toRefund
+    await audit(tx, staff, 'order.cancel', orderId, { reason, refund: giveBack > 0 ? opts.refund : 'NONE', amount: giveBack, workStarted: started })
+    return refundIds
   })
 
-  // Online payments are refunded through Razorpay after the order is safely cancelled.
-  for (const r of refunds) {
+  // Online and stand-in payments are refunded straight away, after the order is safely cancelled.
+  // A failure leaves the refund FAILED, for the owner to retry from the order page.
+  const online = await db.refund.findMany({ where: { id: { in: toSend }, payment: { method: { in: ['RAZORPAY', 'TEST'] } } }, select: { id: true } })
+  for (const r of online) {
     try {
-      const { id } = await paymentProvider().refund({ providerPaymentId: r.providerPaymentId!, amount: r.amount })
-      await db.refund.updateMany({ where: { paymentId: r.paymentId, status: 'CREATED' }, data: { status: 'PROCESSED', providerRefundId: id } })
-      await db.payment.update({ where: { id: r.paymentId }, data: { status: 'REFUNDED' } })
+      await processRefund(r.id, staff, { as: 'REFUND' })
     } catch (e) {
-      console.error(`Refund for payment ${r.paymentId} failed; it is marked FAILED for staff to retry.`, e)
-      await db.refund.updateMany({ where: { paymentId: r.paymentId, status: 'CREATED' }, data: { status: 'FAILED' } })
+      if (!(e instanceof OrderActionError)) throw e
     }
   }
 }
+
+/**
+ * Owner only: sends a refund that is waiting (lined up at a cancellation, or money that came when
+ * nothing was owed) or failed, or gives it as store credit instead. Razorpay payments go back
+ * through Razorpay; cash and counter payments are marked as handed back.
+ */
+export async function processRefund(refundId: string, staff: StaffUser, opts: { as: 'REFUND' | 'CREDIT' }): Promise<void> {
+  if (staff.role !== 'OWNER') throw new OrderActionError('NOT_ALLOWED')
+  const outcome = await db.$transaction(
+    async (tx) => {
+      // The row stays locked while Razorpay is asked, so two clicks can't refund twice.
+      await tx.$queryRaw`SELECT "id" FROM "Refund" WHERE "id" = ${refundId} FOR UPDATE`
+      const refund = await tx.refund.findUnique({ where: { id: refundId }, include: { payment: { include: { order: true, refunds: true } } } })
+      if (!refund) throw new OrderActionError('NOT_FOUND')
+      if (refund.status === 'PROCESSED') throw new OrderActionError('ALREADY_DONE')
+      const { payment } = refund
+      const orderId = payment.orderId
+      if (opts.as === 'CREDIT') {
+        if (!payment.order) throw new OrderActionError('BAD_INPUT')
+        await tx.creditLedger.create({ data: { customerId: payment.order.customerId, amount: refund.amount, reason: 'REFUND_AS_CREDIT', orderId } })
+        await tx.refund.update({ where: { id: refundId }, data: { status: 'PROCESSED', staffId: staff.id } })
+        await audit(tx, staff, 'refund.credit', orderId ?? refundId, { amount: refund.amount })
+        return 'DONE' as const
+      }
+      let providerRefundId: string | null = null
+      if (payment.method === 'RAZORPAY' || payment.method === 'TEST') {
+        if (!payment.providerPaymentId) throw new OrderActionError('BAD_INPUT')
+        try {
+          providerRefundId = (await paymentProvider().refund({ providerPaymentId: payment.providerPaymentId, amount: refund.amount })).id
+        } catch (e) {
+          console.error(`Refund ${refundId} failed; the owner can retry it from the order page.`, e)
+          await tx.refund.update({ where: { id: refundId }, data: { status: 'FAILED', staffId: staff.id } })
+          return 'FAILED' as const
+        }
+      }
+      await tx.refund.update({ where: { id: refundId }, data: { status: 'PROCESSED', staffId: staff.id, providerRefundId } })
+      const refunded = payment.refunds.filter((r) => r.id === refundId || r.status === 'PROCESSED').reduce((s, r) => s + r.amount, 0)
+      if (refunded >= payment.amount) await tx.payment.update({ where: { id: payment.id }, data: { status: 'REFUNDED' } })
+      await audit(tx, staff, 'refund.send', orderId ?? refundId, { amount: refund.amount, method: payment.method })
+      return 'DONE' as const
+    },
+    { timeout: 30_000, maxWait: 10_000 },
+  )
+  if (outcome === 'FAILED') throw new OrderActionError('REFUND_FAILED')
+}
+

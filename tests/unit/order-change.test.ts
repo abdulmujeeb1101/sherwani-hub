@@ -39,10 +39,18 @@ describe('addToOutfit', () => {
 
 describe('adjustmentAllowed', () => {
   it('lets sales give up to the limit off, never more and never a rise; the owner anything', () => {
-    expect(adjustmentAllowed('SALES', -300000, 3000000, 10)).toBe(true)
-    expect(adjustmentAllowed('SALES', -300100, 3000000, 10)).toBe(false)
-    expect(adjustmentAllowed('SALES', 100000, 3000000, 10)).toBe(false)
-    expect(adjustmentAllowed('TAILOR', -100, 3000000, 10)).toBe(false)
-    expect(adjustmentAllowed('OWNER', -3000000, 3000000, 10)).toBe(true)
+    expect(adjustmentAllowed('SALES', -300000, [], 3000000, 10)).toBe(true)
+    expect(adjustmentAllowed('SALES', -300100, [], 3000000, 10)).toBe(false)
+    expect(adjustmentAllowed('SALES', 100000, [], 3000000, 10)).toBe(false)
+    expect(adjustmentAllowed('TAILOR', -100, [], 3000000, 10)).toBe(false)
+    expect(adjustmentAllowed('OWNER', -3000000, [], 3000000, 10)).toBe(true)
+  })
+
+  it('counts the discounts already given, so repeating small ones never beats the limit', () => {
+    const earlier = [{ amount: -200000 }, { amount: 50000 }]
+    expect(adjustmentAllowed('SALES', -100000, earlier, 3000000, 10)).toBe(true)
+    expect(adjustmentAllowed('SALES', -100100, earlier, 3000000, 10)).toBe(false)
+    expect(adjustmentAllowed('SALES', -300000, [{ amount: -300000 }], 3000000, 10)).toBe(false)
+    expect(adjustmentAllowed('OWNER', -300000, [{ amount: -300000 }], 3000000, 10)).toBe(true)
   })
 })

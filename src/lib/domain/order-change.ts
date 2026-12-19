@@ -51,9 +51,19 @@ export function addToOutfit(base: ItemPrice, delta: number): ItemPrice {
   return { lines, total: lines.reduce((s, l) => s + l.amount, 0), parts: { ...base.parts, fabric: base.parts.fabric + delta } }
 }
 
-/** Sales staff may give at most `maxPercent` off an outfit; the owner has no limit. */
-export function adjustmentAllowed(role: 'OWNER' | 'SALES' | 'TAILOR', amount: number, lineTotal: number, maxPercent: number): boolean {
+/**
+ * Sales staff may bring the discounts on an outfit to at most `maxPercent` of its price before any
+ * adjustment, counting the ones already given; the owner has no limit.
+ */
+export function adjustmentAllowed(
+  role: 'OWNER' | 'SALES' | 'TAILOR',
+  amount: number,
+  earlier: readonly { amount: number }[],
+  priceBefore: number,
+  maxPercent: number,
+): boolean {
   if (role === 'OWNER') return true
   if (role !== 'SALES' || amount > 0) return false
-  return -amount * 100 <= lineTotal * maxPercent
+  const given = earlier.reduce((s, a) => s + Math.max(0, -a.amount), 0)
+  return (given - amount) * 100 <= priceBefore * maxPercent
 }

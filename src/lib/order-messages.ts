@@ -19,6 +19,9 @@ export const STAFF_MESSAGES: Record<OrderActionCode, string> = {
   BAD_INPUT: 'Please check the details and try again.',
   NOT_EDITABLE: 'This outfit can no longer be changed that way: cutting has started.',
   LIMIT: 'That is more off than your role can give. Ask the owner.',
+  USE_HAND_OVER: 'Use "Mark as delivered" on the order page, so the tax invoice is issued.',
+  ALREADY_DONE: 'That refund has already been made.',
+  REFUND_FAILED: 'The refund did not go through. Please try again in a while, or check the Razorpay dashboard.',
 }
 
 /** The same refusals, worded for customers. */

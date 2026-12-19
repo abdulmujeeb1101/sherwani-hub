@@ -830,7 +830,8 @@ model Refund {
   reason           String
   providerRefundId String?
   status           RefundStatus @default(CREATED)
-  staffId          String
+  /// Who sent it. Empty for a refund lined up automatically (money that came when nothing was owed).
+  staffId          String?
   createdAt        DateTime     @default(now())
 }
 

@@ -9,7 +9,7 @@ Start here next time. Say to Claude: **"Continue Sherwani Hub from docs/handoff.
 - **Where:** the Linux server, `/home/toudev/abdul_workspace/sherwani-hub`, in git (branch `main`, local only until GitHub is connected).
 - **How the user works:** from the phone (Claude Remote Control). Keep going task after task (commit each) until the user says stop (2026-12-19).
 - **Running:** nothing. No dev server and no database.
-- **Next:** Task 33 (end-to-end journeys; needs the Chromium install, which waits for your OK).
+- **Next:** finish the review fixes (list in `.sdd/progress.md`, "STILL TO DO from the review"), then Task 33's run (needs the test browser) and the final checks. Paused by the user on 2026-12-19 to push to GitHub.
 
 ### Done and verified
 

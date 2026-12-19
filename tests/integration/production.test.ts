@@ -162,6 +162,8 @@ describe('order desk', () => {
     await expect(setTracking(order.id, tracking, sales)).rejects.toMatchObject({ code: 'NOT_READY' })
 
     await setStage(item.id, 'READY')
+    // The balance is paid first (an unpaid order can't go out: see money-guards.test.ts).
+    await recordOfflinePayment(order.id, { method: 'UPI_COUNTER', amount: order.total - order.amountPaid }, sales)
     await setTracking(order.id, tracking, sales)
 
     expect(await db.order.findUniqueOrThrow({ where: { id: order.id } })).toMatchObject({ status: 'DISPATCHED', trackingNumber: 'DL123' })

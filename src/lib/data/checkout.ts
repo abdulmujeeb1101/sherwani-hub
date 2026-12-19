@@ -6,7 +6,7 @@ import { db } from '@/lib/db'
 import { creditBalance } from '@/lib/data/account'
 import { priceCart, quoteOrdered, type PricedCartItem } from '@/lib/data/cart'
 import { activeLoad } from '@/lib/data/load'
-import { applyPayment } from '@/lib/data/payments'
+import { applyPayment, closeOtherLinks } from '@/lib/data/payments'
 import { addDays, isCalendarDate, istDate } from '@/lib/dates'
 import { checkDeadline, type DeadlineResult } from '@/lib/domain/deadline'
 import { embroideryLevelOf } from '@/lib/domain/design'
@@ -134,7 +134,8 @@ async function prepare(customerId: string, input: CheckoutInput, items: DirectIt
     const [usedTotal, usedByCustomer, earlierOrders] = await Promise.all([
       client.couponRedemption.count({ where: { couponId: coupon.id } }),
       client.couponRedemption.count({ where: { couponId: coupon.id, customerId } }),
-      client.order.count({ where: { customerId, status: { notIn: ['CANCELLED', 'PENDING_PAYMENT'] } } }),
+      // An unpaid order counts too, or two unpaid orders could both use a first-order coupon.
+      client.order.count({ where: { customerId, status: { not: 'CANCELLED' } } }),
     ])
     const verdict = evaluateCoupon(coupon, { subtotal: goods, now: new Date(), isFirstOrder: earlierOrders === 0, usedByCustomer, usedTotal })
     if (!verdict.ok) return { ok: false, code: `COUPON_${verdict.reason}` }
@@ -386,4 +387,44 @@ async function createOrder(tx: Tx, customerId: string, input: CheckoutInput, p: 
 
   if (opts.fromCart) await tx.cartItem.deleteMany({ where: { id: { in: p.items.map((i) => i.id) } } })
   return { ok: true, orderId: order.id, number, paymentId: payment?.id ?? null, amountDue }
+}
+
+/** Online orders not paid within this many hours are cancelled (the Terms say so). */
+export const UNPAID_ORDER_HOURS = 48
+
+/**
+ * The job that cancels online orders whose advance was never paid, so they don't hold coupon uses
+ * or the customer's store credit for ever. Walk-in orders are left for staff. Store credit used on
+ * the order goes back. Returns how many were cancelled.
+ */
+export async function expirePendingOrders(now = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - UNPAID_ORDER_HOURS * 3600_000)
+  const stale = await db.order.findMany({
+    where: { status: 'PENDING_PAYMENT', source: { not: 'WALK_IN' }, createdAt: { lt: cutoff } },
+    select: { id: true },
+    take: 200,
+  })
+  let cancelled = 0
+  for (const { id } of stale) {
+    const done = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${id} FOR UPDATE`
+      const order = await tx.order.findUnique({ where: { id }, include: { payments: true } })
+      if (!order || order.status !== 'PENDING_PAYMENT') return false
+      const paid = order.payments.filter((p) => p.status === 'PAID')
+      // Real money on it (not just store credit) is for staff to sort out, not a job.
+      if (paid.some((p) => p.method !== 'STORE_CREDIT')) return false
+      const credit = paid.reduce((s, p) => s + p.amount, 0)
+      if (credit > 0) await tx.creditLedger.create({ data: { customerId: order.customerId, amount: credit, reason: 'REFUND_AS_CREDIT', orderId: id } })
+      await closeOtherLinks(tx, id)
+      await tx.couponRedemption.deleteMany({ where: { orderId: id } })
+      await tx.order.update({
+        where: { id },
+        data: { status: 'CANCELLED', cancelledAt: now, cancelReason: `Not paid within ${UNPAID_ORDER_HOURS} hours` },
+      })
+      await tx.auditLog.create({ data: { action: 'order.expire', entity: 'Order', entityId: id, after: { creditBack: credit } } })
+      return true
+    })
+    if (done) cancelled += 1
+  }
+  return cancelled
 }
