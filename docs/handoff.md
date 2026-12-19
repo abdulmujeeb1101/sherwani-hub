@@ -6,7 +6,7 @@ Start here next time. Say to Claude: **"Continue Sherwani Hub from docs/handoff.
 
 - **Round 1 (core) is in progress: 29 of 31 tasks done.** Scope: `docs/plan.md`, section "Round 1 (core) scope".
 - **Mode:** Claude builds the tasks itself (no helper per task), tests first, one full review at the end.
-- **Where:** the Linux server, `/home/toudev/abdul_workspace/sherwani-hub`, in git (branch `main`, local only until GitHub is connected).
+- **Where:** the Linux server, `/home/toudev/abdul_workspace/sherwani-hub`, in git (branch `main`, pushed to the user's private GitHub).
 - **How the user works:** from the phone (Claude Remote Control). Keep going task after task (commit each) until the user says stop (2026-12-19).
 - **Running:** nothing. No dev server and no database.
 - **Next:** finish the review fixes (list in `.sdd/progress.md`, "STILL TO DO from the review"), then Task 33's run (needs the test browser) and the final checks. Paused by the user on 2026-12-19 to push to GitHub.
@@ -86,12 +86,11 @@ staff owner@/sales@/tailor@sherwanihub.local with the passwords in `.env` (DEMO_
 - Real shop details in settings (address, phone, GSTIN; the order/invoice prefix is 1–2 capital letters),
   real photos, a domain and hosting.
 
-## GitHub (in progress, 2026-12-19)
+## GitHub
 
-- The user asked to push everything to a **private** repository on their own GitHub account.
-- No GitHub login of the user's is on this server (`gh` isn't installed; the server account's own key and token are not the user's and must not be used).
-- Ready: all work committed on `main`; a deploy key made for this one repository: private part `.cache/github/deploy_key` (git-ignored, never pushed), public part `.cache/github/deploy_key.pub`. Git is set to use it (`core.sshCommand`).
-- Waiting for the user: create an empty private repo on github.com, add the public key under Settings → Deploy keys with **Allow write access**, and give the repo's SSH address. Then: `git remote add origin <address>` and `git push -u origin main`.
+- Pushed to the user's **private** repository `git@github.com:abdulmujeeb1101/sherwani-hub.git` (remote `origin`, branch `main`) on 2026-12-19.
+- Pushing uses a deploy key with write access for this one repository: private part `.cache/github/deploy_key` (git-ignored), set in git's `core.sshCommand`. The server account's own GitHub key and token are not the user's and are not used.
+- After each task: commit, then `git push` (never force-push).
 
 ## Open questions for the user
 
