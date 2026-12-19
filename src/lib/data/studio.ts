@@ -227,7 +227,7 @@ export async function getSavedDesign(token: string): Promise<SavedDesignView | n
   return { id: row.id, customerId: row.customerId, title: row.title, shareToken: row.shareToken, createdAt: row.createdAt, design: parsed.data }
 }
 
-function checkDesign(
+export function checkDesign(
   design: DesignConfig,
   groups: GroupWithValues[],
   style: Style | null,

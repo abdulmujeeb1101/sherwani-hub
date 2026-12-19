@@ -28,8 +28,9 @@ export async function setAppointmentStatusAction(id: string, status: string): Pr
 
 export async function rescheduleAction(id: string, _prev: ActionState, form: FormData): Promise<ActionState> {
   const staff = await requireStaff()
-  const date = String(form.get('date') ?? '')
-  const time = String(form.get('time') ?? '')
+  // Each card's form names its fields with the appointment id, so the page's ids stay unique.
+  const date = String(form.get(`date-${id}`) ?? '')
+  const time = String(form.get(`time-${id}`) ?? '')
   const r = await rescheduleAppointment(id, date, time, staff)
   if (!r.ok) return { error: MESSAGES[r.code] ?? 'Please check the details.' }
   revalidatePath('/admin/appointments')

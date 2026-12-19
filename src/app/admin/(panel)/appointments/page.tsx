@@ -135,8 +135,8 @@ export default async function AppointmentsPage({ searchParams }: PageProps<'/adm
                       <details className="basis-full">
                         <summary className="cursor-pointer text-sm font-semibold text-emerald">Reschedule</summary>
                         <ActionForm action={rescheduleAction.bind(null, a.id)} className="mt-2 flex-row flex-wrap items-end">
-                          <Input label="Date" name="date" type="date" min={today} defaultValue={istDate(a.startsAt)} required />
-                          <Input label="Time" name="time" type="time" step={60} defaultValue={istTimeOf(a.startsAt)} required />
+                          <Input label="Date" name={`date-${a.id}`} type="date" min={today} defaultValue={istDate(a.startsAt)} required />
+                          <Input label="Time" name={`time-${a.id}`} type="time" step={60} defaultValue={istTimeOf(a.startsAt)} required />
                           <SubmitButton pendingLabel="Moving…">Move</SubmitButton>
                         </ActionForm>
                       </details>

@@ -378,7 +378,7 @@ export default async function OrderPage({ params }: PageProps<'/admin/orders/[id
                   Before cutting starts, what was paid goes back. After that, the advance is kept.
                 </p>
                 <ActionForm action={cancelOrderAction.bind(null, order.id)}>
-                  <Textarea label="Reason" name="reason" rows={2} maxLength={500} required />
+                  <Textarea label="Reason" name="cancelReason" rows={2} maxLength={500} required />
                   <Select
                     label="Give back as"
                     name="refund"

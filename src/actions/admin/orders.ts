@@ -102,7 +102,7 @@ export async function cancelOrderAction(orderId: string, _prev: ActionState, for
   const staff = await requireStaff('OWNER')
   if (form.get('confirm') !== 'on') return { error: 'Tick the box to confirm.' }
   return run([`/admin/orders/${orderId}`], async () => {
-    await cancelOrder(orderId, staff, { reason: String(form.get('reason') ?? ''), refund: form.get('refund') === 'REFUND' ? 'REFUND' : 'CREDIT' })
+    await cancelOrder(orderId, staff, { reason: String(form.get('cancelReason') ?? ''), refund: form.get('refund') === 'REFUND' ? 'REFUND' : 'CREDIT' })
     return 'Order cancelled.'
   })
 }

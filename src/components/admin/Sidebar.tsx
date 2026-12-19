@@ -15,6 +15,8 @@ import {
   Ticket,
   UserCog,
   Users,
+  Mail,
+  SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/cn'
@@ -32,7 +34,9 @@ export const ADMIN_NAV: Item[] = [
   { href: '/admin/customers', label: 'Customers', icon: Users, roles: ALL },
   { href: '/admin/styles', label: 'Styles', icon: Shirt, roles: ALL },
   { href: '/admin/fabrics', label: 'Fabrics', icon: Palette, roles: ALL },
+  { href: '/admin/options', label: 'Options', icon: SlidersHorizontal, roles: ALL },
   { href: '/admin/coupons', label: 'Coupons', icon: Ticket, roles: ALL },
+  { href: '/admin/enquiries', label: 'Enquiries', icon: Mail, roles: ALL },
   { href: '/admin/messages', label: 'Messages', icon: MessageCircle, roles: ALL },
   { href: '/admin/staff', label: 'Staff', icon: UserCog, roles: ['OWNER'] },
   { href: '/admin/settings', label: 'Settings', icon: Settings, roles: ['OWNER'] },
