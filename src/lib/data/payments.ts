@@ -2,6 +2,7 @@
 // (amount paid, status, receipt, the "order confirmed" message), failures and trying again.
 import type { PaymentMethod, Prisma } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
+import { completeOrderIfDone } from '@/lib/data/completion'
 import { issueReceipt } from '@/lib/data/documents'
 import { deriveOrderStatus } from '@/lib/domain/stages'
 import { enqueueMessage } from '@/lib/integrations/messaging/outbox'
@@ -77,8 +78,13 @@ export async function markPaymentPaid(paymentId: string, evidence: PaymentEviden
  */
 export async function applyPayment(tx: Tx, paymentId: string): Promise<void> {
   const payment = await tx.payment.findUniqueOrThrow({ where: { id: paymentId } })
-  // Alteration, gift-card and swatch-kit payments come with Tasks 22 and 27.
+  // Gift-card and swatch-kit payments come with Task 27.
   if (!payment.orderId) return
+  // An alteration is paid apart from the order: its money doesn't change the order's totals.
+  if (payment.purpose === 'ALTERATION') {
+    await issueReceipt(tx, payment.id)
+    return
+  }
   const before = await tx.order.findUniqueOrThrow({ where: { id: payment.orderId } })
   const order = await tx.order.update({
     where: { id: before.id },
@@ -98,6 +104,7 @@ export async function applyPayment(tx: Tx, paymentId: string): Promise<void> {
     await tx.order.update({ where: { id: order.id }, data: { status, ...(status === 'COMPLETED' ? { completedAt: new Date() } : {}) } })
   }
   await issueReceipt(tx, payment.id)
+  await completeOrderIfDone(order.id, tx)
 
   if (before.status === 'PENDING_PAYMENT' && status !== 'PENDING_PAYMENT' && !order.customer.deletedAt) {
     await enqueueMessage(

@@ -2,8 +2,11 @@
 // see this too, so it shows only first names and order numbers.
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { moveAlterationAction } from '@/actions/admin/orders'
+import { ActionForm, SubmitButton } from '@/components/admin/ActionForm'
 import { Badge } from '@/components/ui/Badge'
 import { requireStaff } from '@/lib/auth/session'
+import { ALTERATION_LABELS, nextAlterationSteps, openAlterations } from '@/lib/data/alterations'
 import { productionBoard } from '@/lib/data/production'
 import { STAGES } from '@/lib/domain/stages'
 import { cn } from '@/lib/cn'
@@ -15,8 +18,11 @@ const dayFmt = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short'
 const showDay = (d: string) => dayFmt.format(new Date(`${d}T00:00:00Z`))
 
 export default async function ProductionPage() {
-  await requireStaff()
-  const board = await productionBoard()
+  const staff = await requireStaff()
+  const [board, alterations] = await Promise.all([productionBoard(), openAlterations()])
+  // Tailors do the work steps; handing back and cancelling are for the front desk.
+  const steps = (status: (typeof alterations)[number]['status']) =>
+    nextAlterationSteps(status).filter((to) => staff.role !== 'TAILOR' || (to !== 'DONE' && to !== 'CANCELLED'))
   const columns = STAGES.filter((s) => s !== 'DELIVERED')
   const total = columns.reduce((n, s) => n + board[s].length, 0)
   const late = columns.reduce((n, s) => n + board[s].filter((i) => i.late).length, 0)
@@ -73,6 +79,55 @@ export default async function ProductionPage() {
           ))}
         </ol>
       </div>
+
+      <section aria-labelledby="alterations" className="flex flex-col gap-3">
+        <h2 id="alterations" className="text-2xl">
+          Alterations <span className="text-base font-normal text-ink/65">({alterations.length} open)</span>
+        </h2>
+        {alterations.length === 0 ? (
+          <p className="text-sm text-ink/65">No alterations waiting.</p>
+        ) : (
+          <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:px-8">
+            <ol className="flex min-w-max gap-4">
+              {(['REQUESTED', 'IN_PROGRESS', 'READY'] as const).map((status) => (
+                <li key={status} className="flex w-72 shrink-0 flex-col gap-3 rounded-xl bg-gold-light/20 p-3">
+                  <h3 className="px-1 font-sans text-sm font-semibold uppercase tracking-wide text-ink/80">{ALTERATION_LABELS[status]}</h3>
+                  <ul className="flex flex-col gap-2">
+                    {alterations
+                      .filter((a) => a.status === status)
+                      .map((a) => (
+                        <li key={a.id} className="rounded-lg border border-ink/10 bg-white p-3 text-sm shadow-sm">
+                          <Link href={`/admin/production/item/${a.itemId}`} className="font-semibold hover:underline">
+                            {a.itemTitle}
+                          </Link>
+                          <p className="text-ink/70">
+                            {a.orderNumber}
+                            {a.customerFirstName && ` · ${a.customerFirstName}`}
+                          </p>
+                          <p className="mt-1">{a.description}</p>
+                          {staff.role !== 'TAILOR' && (
+                            <div className="mt-2 flex flex-wrap gap-1">
+                              <Badge tone={a.free || a.paid ? 'emerald' : 'gold'}>{a.free ? 'Free' : a.paid ? 'Paid' : 'To be paid'}</Badge>
+                            </div>
+                          )}
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {steps(a.status)
+                              .filter((to) => to !== 'CANCELLED')
+                              .map((to) => (
+                                <ActionForm key={to} action={moveAlterationAction.bind(null, a.id, to)}>
+                                  <SubmitButton pendingLabel="Moving…">{`Move to ${ALTERATION_LABELS[to].toLowerCase()}`}</SubmitButton>
+                                </ActionForm>
+                              ))}
+                          </div>
+                        </li>
+                      ))}
+                  </ul>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+      </section>
     </div>
   )
 }

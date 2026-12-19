@@ -1,15 +1,15 @@
-# Sherwani Hub — handoff (updated 2026-12-18, 21:00 IST)
+# Sherwani Hub — handoff (updated 2026-12-19)
 
 Start here next time. Say to Claude: **"Continue Sherwani Hub from docs/handoff.md"**.
 
 ## Where things stand
 
-- **Round 1 (core) is in progress: 21 of 31 tasks done.** Scope: `docs/plan.md`, section "Round 1 (core) scope".
+- **Round 1 (core) is in progress: 22 of 31 tasks done.** Scope: `docs/plan.md`, section "Round 1 (core) scope".
 - **Mode:** Claude builds the tasks itself (no helper per task), tests first, one full review at the end.
 - **Where:** the Linux server, `/home/toudev/abdul_workspace/sherwani-hub`, in git (branch `main`, local only until GitHub is connected).
 - **How the user works:** from the phone (Claude Remote Control). Keep going task after task (commit each) until the user says stop (2026-12-19).
 - **Running:** nothing. No dev server and no database.
-- **Next:** Task 22 (tracking, order changes, alterations).
+- **Next:** Task 23 (walk-in orders).
 
 ### Done and verified
 
@@ -26,15 +26,16 @@ Start here next time. Say to Claude: **"Continue Sherwani Hub from docs/handoff.
 | 18 | Customer account (orders, measurements, saved designs, addresses, wishlist, privacy: download/delete) | database tests, browser check |
 | 20 | Checkout, payments (Razorpay + test stand-in), receipts, GST tax invoices | database tests, browser check |
 | 21 | Admin orders desk, production board, tailor phone page, A5 job card with QR | database tests, page check per role |
+| 22 | Order changes and repricing, store credit, alterations, customer order page, guest tracking | database tests, page check per role |
 
-Last full run (2026-12-18): **166 unit tests and 159 database tests passing**; typecheck and lint clean
+Last full run (2026-12-19): **171 unit tests and 173 database tests passing**; typecheck and lint clean
 with no warnings (the build wasn't rerun on Linux yet). Screenshots are in `.sdd/shots/`. Every decision is a "Ruling" line in
 `.sdd/progress.md`.
 
 ## Next steps, in order
 
-1. **Task 22:** tracking, order changes, alterations.
-2. Then: **23 → 24 → 25 → 28 → 29 → 31 → 32 → 33 → 34** (round-1 parts only), then the final
+1. **Task 23:** walk-in orders.
+2. Then: **24 → 25 → 28 → 29 → 31 → 32 → 33 → 34** (round-1 parts only), then the final
    whole-project review on the most capable model.
 
 After each task, add a row to `docs/project-log.md` and a line to `.sdd/progress.md`, then commit.

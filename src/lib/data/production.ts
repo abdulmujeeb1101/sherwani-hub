@@ -25,6 +25,8 @@ export type OrderActionCode =
   | 'OVERPAY'
   | 'NOTHING_DUE'
   | 'BAD_INPUT'
+  | 'NOT_EDITABLE'
+  | 'LIMIT'
 
 export class OrderActionError extends Error {
   constructor(readonly code: OrderActionCode) {

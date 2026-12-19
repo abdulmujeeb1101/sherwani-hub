@@ -3,9 +3,12 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { ArrowLeft, Printer, Scissors } from 'lucide-react'
+import { ArrowLeft, Pencil, Printer, Scissors } from 'lucide-react'
 import {
   cancelOrderAction,
+  createAlterationAction,
+  moveAlterationAction,
+  priceAlterationAction,
   markDeliveredAction,
   recordPaymentAction,
   sendBalanceLinkAction,
@@ -21,6 +24,8 @@ import { Select } from '@/components/ui/Select'
 import { Textarea } from '@/components/ui/Textarea'
 import { requireStaff } from '@/lib/auth/session'
 import { getOrderForStaff } from '@/lib/data/admin-orders'
+import { ALTERATION_LABELS, alterationsForOrder, nextAlterationSteps } from '@/lib/data/alterations'
+import { orderChanges } from '@/lib/data/order-changes'
 import { nextStages, ORDER_STATUS_LABELS } from '@/lib/domain/stages'
 import { formatINR } from '@/lib/money'
 import { orderStatusTone, STAGE_NAMES } from '@/lib/stage-names'
@@ -55,6 +60,7 @@ export default async function OrderPage({ params }: PageProps<'/admin/orders/[id
   const { id } = await params
   const order = await getOrderForStaff(id)
   if (!order) notFound()
+  const [alterations, changes] = await Promise.all([alterationsForOrder(order.id), orderChanges(order.id)])
 
   const balance = Math.max(0, order.total - order.amountPaid)
   const open = order.status !== 'CANCELLED' && order.status !== 'DELIVERED' && order.status !== 'COMPLETED'
@@ -114,6 +120,11 @@ export default async function OrderPage({ params }: PageProps<'/admin/orders/[id
                           <Link href={`/admin/orders/${order.id}/job-card/${item.id}`} className="inline-flex items-center gap-1 text-emerald hover:underline">
                             <Printer className="h-4 w-4" aria-hidden /> Job card
                           </Link>
+                          {item.stage !== 'DELIVERED' && order.status !== 'CANCELLED' && order.status !== 'PENDING_PAYMENT' && (
+                            <Link href={`/admin/orders/${order.id}/items/${item.id}/edit`} className="inline-flex items-center gap-1 text-emerald hover:underline">
+                              <Pencil className="h-4 w-4" aria-hidden /> Change
+                            </Link>
+                          )}
                         </div>
                       </div>
                     )}
@@ -127,6 +138,47 @@ export default async function OrderPage({ params }: PageProps<'/admin/orders/[id
                       next={nextStages(item.stage, item.hasEmbroidery).filter((s) => s !== 'DELIVERED')}
                       size="md"
                     />
+                  )}
+
+                  {alterations
+                    .filter((a) => a.orderItem.id === item.id)
+                    .map((a) => (
+                      <div key={a.id} className="rounded-md border border-gold/40 bg-gold-light/15 p-3 text-sm">
+                        <p>
+                          <span className="font-semibold">Alteration: {ALTERATION_LABELS[a.status]}</span>
+                          <span className="text-ink/70">
+                            {' '}
+                            · {dateFmt.format(a.createdAt)} · {a.free ? 'free' : a.price > 0 ? formatINR(a.price) : 'price not set'}
+                            {a.payments.some((p) => p.status === 'PAID') && ' · paid'}
+                          </span>
+                        </p>
+                        <p className="text-ink/80">{a.description}</p>
+                        <div className="mt-2 flex flex-wrap items-end gap-2">
+                          {nextAlterationSteps(a.status).map((to) => (
+                            <ActionForm key={to} action={moveAlterationAction.bind(null, a.id, to)}>
+                              <SubmitButton variant={to === 'CANCELLED' ? 'outline' : 'primary'} pendingLabel="Moving…">
+                                {to === 'CANCELLED' ? 'Cancel' : `Move to ${ALTERATION_LABELS[to].toLowerCase()}`}
+                              </SubmitButton>
+                            </ActionForm>
+                          ))}
+                          {!a.free && !a.payments.some((p) => p.status === 'PAID') && a.status !== 'DONE' && a.status !== 'CANCELLED' && (
+                            <ActionForm action={priceAlterationAction.bind(null, order.id, a.id)} className="flex-row items-end">
+                              <Input label="Price (₹)" name="rupees" type="number" inputMode="numeric" min={1} step="1" required />
+                              <SubmitButton variant="outline">{a.price > 0 ? 'Change price' : 'Set price'}</SubmitButton>
+                            </ActionForm>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+
+                  {item.stage === 'DELIVERED' && (
+                    <details className="text-sm">
+                      <summary className="cursor-pointer font-semibold text-emerald">Add an alteration</summary>
+                      <ActionForm action={createAlterationAction.bind(null, order.id, item.id)} className="mt-2">
+                        <Textarea label="What needs changing" name="description" rows={2} maxLength={1000} required />
+                        <SubmitButton>Add alteration</SubmitButton>
+                      </ActionForm>
+                    </details>
                   )}
 
                   {item.stageEvents.length > 0 && (
@@ -148,6 +200,23 @@ export default async function OrderPage({ params }: PageProps<'/admin/orders/[id
               </Card>
             ))}
           </section>
+
+          {changes.length > 0 && (
+            <section aria-labelledby="changes" className="flex flex-col gap-2">
+              <h2 id="changes" className="text-2xl">
+                Changes
+              </h2>
+              <ul className="flex flex-col gap-1 rounded-lg border border-ink/10 bg-white p-4 text-sm">
+                {changes.map((c) => (
+                  <li key={c.id}>
+                    {timeFmt.format(c.createdAt)} · {c.orderItem.title} · {c.actorKind === 'STAFF' ? 'staff' : 'customer'}
+                    {c.priceDelta !== 0 && ` · total ${c.priceDelta > 0 ? '+' : '−'}${formatINR(Math.abs(c.priceDelta))}`}
+                    {c.reason && <span className="text-ink/70"> · “{c.reason}”</span>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <section aria-labelledby="money" className="flex flex-col gap-3">
             <h2 id="money" className="text-2xl">

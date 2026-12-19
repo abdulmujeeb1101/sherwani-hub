@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { OrderStatus, PaymentMethod, Prisma, StaffUser } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
 import { can } from '@/lib/auth/permissions'
+import { completeOrderIfDone } from '@/lib/data/completion'
 import { issueTaxInvoice } from '@/lib/data/documents'
 import { applyPayment, balancePaymentLink } from '@/lib/data/payments'
 import { alterationsUntil, OrderActionError } from '@/lib/data/production'
@@ -267,6 +268,7 @@ export async function markDelivered(orderId: string, staff: StaffUser, opts: { o
   })
 
   await issueTaxInvoice(orderId)
+  await completeOrderIfDone(orderId)
   const { order } = result
   if (!order.customer.deletedAt) {
     const { policies } = await getSettings()
@@ -304,18 +306,27 @@ export async function cancelOrder(orderId: string, staff: StaffUser, opts: { rea
 
     const toRefund: { paymentId: string; providerPaymentId: string | null; amount: number }[] = []
     if (!started && order.amountPaid > 0) {
-      for (const p of order.payments.filter((x) => x.status === 'PAID')) {
-        if (opts.refund === 'CREDIT' || p.method === 'STORE_CREDIT') continue
+      // Give back what the order still holds: a price drop may already have turned part of what was
+      // paid into store credit (amountPaid went down then). Store credit goes back as credit first.
+      let left = order.amountPaid
+      let creditBack = 0
+      const paid = order.payments
+        .filter((x) => x.status === 'PAID' && x.purpose !== 'ALTERATION')
+        .sort((a, b) => Number(b.method === 'STORE_CREDIT') - Number(a.method === 'STORE_CREDIT'))
+      for (const p of paid) {
+        const amount = Math.min(p.amount, left)
+        if (amount <= 0) break
+        left -= amount
+        if (opts.refund === 'CREDIT' || p.method === 'STORE_CREDIT') {
+          creditBack += amount
+          continue
+        }
         await tx.refund.create({
-          data: { paymentId: p.id, amount: p.amount, reason, staffId: staff.id, status: p.method === 'TEST' ? 'PROCESSED' : 'CREATED' },
+          data: { paymentId: p.id, amount, reason, staffId: staff.id, status: p.method === 'TEST' ? 'PROCESSED' : 'CREATED' },
         })
-        if (p.method === 'RAZORPAY' && p.providerPaymentId) toRefund.push({ paymentId: p.id, providerPaymentId: p.providerPaymentId, amount: p.amount })
+        if (p.method === 'RAZORPAY' && p.providerPaymentId) toRefund.push({ paymentId: p.id, providerPaymentId: p.providerPaymentId, amount })
         else await tx.payment.update({ where: { id: p.id }, data: { status: 'REFUNDED' } })
       }
-      // Store credit always goes back as credit; with the credit option, so does everything else.
-      const creditBack = order.payments
-        .filter((p) => p.status === 'PAID' && (opts.refund === 'CREDIT' || p.method === 'STORE_CREDIT'))
-        .reduce((s, p) => s + p.amount, 0)
       if (creditBack > 0) await tx.creditLedger.create({ data: { customerId: order.customerId, amount: creditBack, reason: 'REFUND_AS_CREDIT', orderId } })
     }
     await tx.payment.updateMany({ where: { orderId, status: 'CREATED' }, data: { status: 'FAILED' } })

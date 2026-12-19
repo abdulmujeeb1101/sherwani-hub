@@ -45,6 +45,19 @@ export type StudioProps = {
   rushPercent: number
   /** Today, India time. */
   today: string
+  /**
+   * Edit mode: changing an outfit already ordered. Save / Share, Add to cart and the deadline check
+   * give way to one "Save changes" button that calls `action`.
+   */
+  edit?: {
+    action: (design: DesignConfig) => Promise<{ ok?: string; error?: string }>
+    /** The outfit's price now, to show the difference. */
+    currentTotal: number
+    /** The order's rush choice, kept for the price. */
+    rush: boolean
+    doneHref: string
+    heading: string
+  }
 }
 
 export function Studio(props: StudioProps) {
@@ -56,9 +69,9 @@ export function Studio(props: StudioProps) {
   const [stepIndex, setStepIndex] = useState(0)
   const [eventDate, setEventDate] = useState('')
   const [courier, setCourier] = useState<Courier>('NONE')
-  const [rush, setRush] = useState(false)
+  const [rush, setRush] = useState(props.edit?.rush ?? false)
   const [quoted, setQuoted] = useState({
-    key: keyOf({ design: props.initialDesign, eventDate: '', courier: 'NONE', rush: false }),
+    key: keyOf({ design: props.initialDesign, eventDate: '', courier: 'NONE', rush: props.edit?.rush ?? false }),
     quote: props.initialQuote,
   })
 
@@ -184,6 +197,28 @@ export function Studio(props: StudioProps) {
     }
   }
 
+  // ---- Edit mode: save changes to an ordered outfit -------------------------------------------
+  const [savingChange, setSavingChange] = useState(false)
+  const unchanged = JSON.stringify(design) === JSON.stringify(props.initialDesign)
+  async function saveChange() {
+    if (!props.edit) return
+    setSavingChange(true)
+    try {
+      const result = await props.edit.action(design)
+      if (result.error) toast(result.error, 'error')
+      else {
+        toast(result.ok ?? 'Saved')
+        router.push(props.edit.doneHref)
+        router.refresh()
+      }
+    } catch {
+      toast('Could not save. Please check your connection.', 'error')
+    } finally {
+      setSavingChange(false)
+    }
+  }
+  const priceChange = props.edit && quote.ok ? quote.price.total - props.edit.currentTotal : 0
+
   // ---- Reference photos -----------------------------------------------------------------------
   const photoIds = design.referenceFileIds ?? []
   const [uploading, setUploading] = useState(false)
@@ -261,7 +296,7 @@ export function Studio(props: StudioProps) {
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div>
           <p className="font-label-caps text-xs text-emerald">Design studio · {styleName}</p>
-          <h1 className="mt-1 text-4xl sm:text-5xl">Design your {garment.toLowerCase()}</h1>
+          <h1 className="mt-1 text-4xl sm:text-5xl">{props.edit ? props.edit.heading : `Design your ${garment.toLowerCase()}`}</h1>
         </div>
         <p className="text-sm text-ink/75">
           Step {stepIndex + 1} of {steps.length} · <span className="font-semibold text-ink">{step.name}</span>
@@ -323,6 +358,10 @@ export function Studio(props: StudioProps) {
               <Button variant="outline" onClick={() => setStepIndex((i) => Math.min(steps.length - 1, i + 1))}>
                 Next: {steps[stepIndex + 1]?.name} <ChevronRight className="h-4 w-4" aria-hidden />
               </Button>
+            ) : props.edit ? (
+              <Button onClick={saveChange} disabled={!canOrder || unchanged || savingChange}>
+                <Check className="h-4 w-4" aria-hidden /> Save changes
+              </Button>
             ) : (
               <Button onClick={() => setCartOpen(true)} disabled={!canOrder}>
                 <ShoppingBag className="h-4 w-4" aria-hidden /> Add to cart
@@ -348,31 +387,57 @@ export function Studio(props: StudioProps) {
             </p>
           )}
 
-          <DeadlineBadge
-            eventDate={eventDate}
-            courier={courier}
-            rush={rush}
-            onEventDate={setEventDate}
-            onCourier={setCourier}
-            onRush={setRush}
-            deadline={quote.ok ? quote.deadline : undefined}
-            error={errors.eventDate}
-            minDate={props.today}
-            rushPercent={rushPercent}
-            stale={stale}
-          />
+          {props.edit ? (
+            <div className="flex flex-col gap-3 rounded-xl border border-gold/40 bg-gold-light/15 p-4">
+              <p className="text-sm">
+                {unchanged
+                  ? 'Make your changes above, then save them.'
+                  : !quote.ok || stale
+                    ? 'Working out the new price…'
+                    : priceChange === 0
+                      ? 'The price stays the same.'
+                      : priceChange > 0
+                        ? `This adds ${formatINR(priceChange)} to your order.`
+                        : `This takes ${formatINR(-priceChange)} off your order.`}
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <Button size="lg" className="flex-1" onClick={saveChange} disabled={!canOrder || unchanged || savingChange}>
+                  <Check className="h-5 w-5" aria-hidden /> {savingChange ? 'Saving…' : 'Save changes'}
+                </Button>
+                <LinkButton size="lg" variant="outline" href={props.edit.doneHref}>
+                  Cancel
+                </LinkButton>
+              </div>
+            </div>
+          ) : (
+            <>
+            <DeadlineBadge
+              eventDate={eventDate}
+              courier={courier}
+              rush={rush}
+              onEventDate={setEventDate}
+              onCourier={setCourier}
+              onRush={setRush}
+              deadline={quote.ok ? quote.deadline : undefined}
+              error={errors.eventDate}
+              minDate={props.today}
+              rushPercent={rushPercent}
+              stale={stale}
+            />
 
-          <div className="flex flex-wrap gap-3">
-            <Button size="lg" className="flex-1" onClick={() => setCartOpen(true)} disabled={!canOrder}>
-              <ShoppingBag className="h-5 w-5" aria-hidden /> Add to cart
-            </Button>
-            <Button size="lg" variant="outline" onClick={() => setShareOpen(true)}>
-              <Save className="h-5 w-5" aria-hidden /> Save
-            </Button>
-            <Button size="lg" variant="outline" onClick={() => setShareOpen(true)}>
-              <MessageCircle className="h-5 w-5" aria-hidden /> Share
-            </Button>
-          </div>
+            <div className="flex flex-wrap gap-3">
+              <Button size="lg" className="flex-1" onClick={() => setCartOpen(true)} disabled={!canOrder}>
+                <ShoppingBag className="h-5 w-5" aria-hidden /> Add to cart
+              </Button>
+              <Button size="lg" variant="outline" onClick={() => setShareOpen(true)}>
+                <Save className="h-5 w-5" aria-hidden /> Save
+              </Button>
+              <Button size="lg" variant="outline" onClick={() => setShareOpen(true)}>
+                <MessageCircle className="h-5 w-5" aria-hidden /> Share
+              </Button>
+            </div>
+            </>
+          )}
         </div>
       </div>
 
