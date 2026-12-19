@@ -15,6 +15,8 @@ import {
   Ticket,
   UserCog,
   Users,
+  History,
+  KeyRound,
   Mail,
   SlidersHorizontal,
   type LucideIcon,
@@ -40,6 +42,8 @@ export const ADMIN_NAV: Item[] = [
   { href: '/admin/messages', label: 'Messages', icon: MessageCircle, roles: ALL },
   { href: '/admin/staff', label: 'Staff', icon: UserCog, roles: ['OWNER'] },
   { href: '/admin/settings', label: 'Settings', icon: Settings, roles: ['OWNER'] },
+  { href: '/admin/audit', label: 'Audit log', icon: History, roles: ['OWNER'] },
+  { href: '/admin/account', label: 'My account', icon: KeyRound, roles: ['OWNER', 'SALES', 'TAILOR'] },
 ]
 
 export function Sidebar({ role }: { role: Role }) {
