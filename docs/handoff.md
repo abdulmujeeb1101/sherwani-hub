@@ -4,12 +4,12 @@ Start here next time. Say to Claude: **"Continue Sherwani Hub from docs/handoff.
 
 ## Where things stand
 
-- **Round 1 (core) is in progress: 28 of 31 tasks done.** Scope: `docs/plan.md`, section "Round 1 (core) scope".
+- **Round 1 (core) is in progress: 29 of 31 tasks done.** Scope: `docs/plan.md`, section "Round 1 (core) scope".
 - **Mode:** Claude builds the tasks itself (no helper per task), tests first, one full review at the end.
 - **Where:** the Linux server, `/home/toudev/abdul_workspace/sherwani-hub`, in git (branch `main`, local only until GitHub is connected).
 - **How the user works:** from the phone (Claude Remote Control). Keep going task after task (commit each) until the user says stop (2026-12-19).
 - **Running:** nothing. No dev server and no database.
-- **Next:** Task 32 (production guards and security headers).
+- **Next:** Task 33 (end-to-end journeys; needs the Chromium install, which waits for your OK).
 
 ### Done and verified
 
@@ -33,15 +33,16 @@ Start here next time. Say to Claude: **"Continue Sherwani Hub from docs/handoff.
 | 28 | Catalogue admin: styles (+photos), fabrics, option prices, coupons, enquiries, "Remove sample content" | database tests, page check per role |
 | 29 | Dashboard, settings, staff + 2-step sign-in, audit log, messages outbox, customers | unit + database tests, page check per role |
 | 31 | About, FAQ, contact + enquiry form, 6 policy pages, sitemap, robots, analytics with consent | unit + database tests, page check |
+| 32 | Startup `.env` check, security headers with analytics hosts, error and not-found pages | unit tests, production build + header check |
 
-Last full run (2026-12-19): **182 unit tests and 206 database tests passing**; typecheck and lint clean
+Last full run (2026-12-19): **192 unit tests and 206 database tests passing**; typecheck and lint clean
 with no warnings (the build wasn't rerun on Linux yet). Screenshots are in `.sdd/shots/`. Every decision is a "Ruling" line in
 `.sdd/progress.md`.
 
 ## Next steps, in order
 
-1. **Task 32:** production guards and security headers.
-2. Then: **33 → 34** (round-1 parts only), then the final
+1. **Task 33:** end-to-end journeys (Playwright; needs Chromium, about 150 MB in `.cache/`, which waits for your OK).
+2. Then: **34** (round-1 parts only), then the final
    whole-project review on the most capable model.
 
 After each task, add a row to `docs/project-log.md` and a line to `.sdd/progress.md`, then commit.
