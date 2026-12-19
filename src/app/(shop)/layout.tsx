@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
 import { cookies } from 'next/headers'
+import { Analytics } from '@/components/shop/Analytics'
 import { ConsentBanner } from '@/components/shop/ConsentBanner'
 import { Footer } from '@/components/shop/Footer'
 import { Header } from '@/components/shop/Header'
 import { WhatsAppButton } from '@/components/shop/WhatsAppButton'
+import { analyticsIdsFromEnv, analyticsToLoad } from '@/lib/analytics'
 import { getSettings } from '@/lib/settings'
 
 export default async function ShopLayout({ children }: { children: ReactNode }) {
@@ -28,6 +30,7 @@ export default async function ShopLayout({ children }: { children: ReactNode }) 
       <Footer shop={settings.shop} />
       <WhatsAppButton phone={settings.shop.whatsapp} shopName={settings.shop.name} />
       <ConsentBanner />
+      <Analytics ids={analyticsToLoad(analyticsIdsFromEnv(), jar.get('consent')?.value)} />
     </>
   )
 }
