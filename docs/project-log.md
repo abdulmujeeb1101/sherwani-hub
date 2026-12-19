@@ -21,6 +21,7 @@ section. Dates are in India time.
 | 2026-12-18 | **Linux server:** a new, empty local database made by `npm run setup` (PostgreSQL 17 files; grows with the data) | `.data/postgres/` | 77 MB | stop the app, then delete it (all dev data is lost) |
 | 2026-12-18 | **Linux server:** the laptop's database files, copied over and kept aside (not used) | `.data/postgres-from-windows/` | 78 MB | delete it when no longer needed |
 | 2026-12-18 | **Linux server:** photos uploaded by the database tests | `.cache/test-storage/` | 0.4 MB | delete it; the tests make it again |
+| 2026-12-19 | A deploy key for pushing this project to the user's private GitHub repository (one SSH key pair, ed25519). Git-ignored, never pushed. | `.cache/github/` | 1 KB | delete `.cache/github/` and remove the key from the repository's Deploy keys on GitHub |
 
 **The 32 npm packages (installed 2026-11-28).** Size is each package's own folder. Large program
 files that come as separate sub-packages are named in Notes. Everything is counted in the

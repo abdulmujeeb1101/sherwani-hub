@@ -86,6 +86,13 @@ staff owner@/sales@/tailor@sherwanihub.local with the passwords in `.env` (DEMO_
 - Real shop details in settings (address, phone, GSTIN; the order/invoice prefix is 1–2 capital letters),
   real photos, a domain and hosting.
 
+## GitHub (in progress, 2026-12-19)
+
+- The user asked to push everything to a **private** repository on their own GitHub account.
+- No GitHub login of the user's is on this server (`gh` isn't installed; the server account's own key and token are not the user's and must not be used).
+- Ready: all work committed on `main`; a deploy key made for this one repository: private part `.cache/github/deploy_key` (git-ignored, never pushed), public part `.cache/github/deploy_key.pub`. Git is set to use it (`core.sshCommand`).
+- Waiting for the user: create an empty private repo on github.com, add the public key under Settings → Deploy keys with **Allow write access**, and give the repo's SSH address. Then: `git remote add origin <address>` and `git push -u origin main`.
+
 ## Open questions for the user
 
 0. Install the project's test browser on the server (`npm run e2e:install`: Chromium plus its headless shell into `.cache/ms-playwright`; it was 744 MB on the laptop)? Task 33's browser journeys and page screenshots need it. Delete `.cache/ms-playwright` to remove it.
