@@ -36,12 +36,12 @@ Start here next time. Say to Claude: **"Continue Sherwani Hub from docs/handoff.
 | 32 | Startup `.env` check, security headers with analytics hosts, error and not-found pages | unit tests, production build + header check |
 
 Last full run (2026-12-19): **192 unit tests and 206 database tests passing**; typecheck and lint clean
-with no warnings (the build wasn't rerun on Linux yet). Screenshots are in `.sdd/shots/`. Every decision is a "Ruling" line in
+with no warnings; the production build passes on Linux (2026-12-19). Screenshots are in `.sdd/shots/`. Every decision is a "Ruling" line in
 `.sdd/progress.md`.
 
 ## Next steps, in order
 
-1. **Task 33:** end-to-end journeys (Playwright; needs Chromium, about 150 MB in `.cache/`, which waits for your OK).
+1. **Task 33:** end-to-end journeys (Playwright; needs the test browser, about 750 MB in `.cache/`, which waits for your OK).
 2. Then: **34** (round-1 parts only), then the final
    whole-project review on the most capable model.
 
@@ -88,7 +88,7 @@ staff owner@/sales@/tailor@sherwanihub.local with the passwords in `.env` (DEMO_
 
 ## Open questions for the user
 
-0. Install the project's Chromium on the server (`npm run e2e:install`, about 150 MB into `.cache/`) so pages can be checked with screenshots again?
+0. Install the project's test browser on the server (`npm run e2e:install`: Chromium plus its headless shell into `.cache/ms-playwright`; it was 744 MB on the laptop)? Task 33's browser journeys and page screenshots need it. Delete `.cache/ms-playwright` to remove it.
 
 1. Delete the small items tools created outside this folder? They're listed in `docs/project-log.md`, section 1: about 20 MB of Prisma cache, a tiny Vitest file, an empty Next.js folder, and a 52-byte Prisma file. They're harmless if left.
 2. Later, at Task 34: install `lighthouse` to measure site speed scores? It's not in the approved list.
