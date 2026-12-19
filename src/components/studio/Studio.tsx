@@ -55,8 +55,15 @@ export type StudioProps = {
     currentTotal: number
     /** The order's rush choice, kept for the price. */
     rush: boolean
-    doneHref: string
+    /** Where to go after saving or cancelling; or handle it in place with onDone / onCancel. */
+    doneHref?: string
+    onDone?: () => void
+    onCancel?: () => void
     heading: string
+    /** The button's words, e.g. "Add to this order". Default "Save changes". */
+    saveLabel?: string
+    /** Allow saving a design that hasn't been changed (a new outfit taken as it is). */
+    allowUnchanged?: boolean
   }
 }
 
@@ -199,7 +206,7 @@ export function Studio(props: StudioProps) {
 
   // ---- Edit mode: save changes to an ordered outfit -------------------------------------------
   const [savingChange, setSavingChange] = useState(false)
-  const unchanged = JSON.stringify(design) === JSON.stringify(props.initialDesign)
+  const unchanged = !props.edit?.allowUnchanged && JSON.stringify(design) === JSON.stringify(props.initialDesign)
   async function saveChange() {
     if (!props.edit) return
     setSavingChange(true)
@@ -208,8 +215,11 @@ export function Studio(props: StudioProps) {
       if (result.error) toast(result.error, 'error')
       else {
         toast(result.ok ?? 'Saved')
-        router.push(props.edit.doneHref)
-        router.refresh()
+        if (props.edit.onDone) props.edit.onDone()
+        else if (props.edit.doneHref) {
+          router.push(props.edit.doneHref)
+          router.refresh()
+        }
       }
     } catch {
       toast('Could not save. Please check your connection.', 'error')
@@ -360,7 +370,7 @@ export function Studio(props: StudioProps) {
               </Button>
             ) : props.edit ? (
               <Button onClick={saveChange} disabled={!canOrder || unchanged || savingChange}>
-                <Check className="h-4 w-4" aria-hidden /> Save changes
+                <Check className="h-4 w-4" aria-hidden /> {props.edit.saveLabel ?? 'Save changes'}
               </Button>
             ) : (
               <Button onClick={() => setCartOpen(true)} disabled={!canOrder}>
@@ -402,11 +412,19 @@ export function Studio(props: StudioProps) {
               </p>
               <div className="flex flex-wrap gap-3">
                 <Button size="lg" className="flex-1" onClick={saveChange} disabled={!canOrder || unchanged || savingChange}>
-                  <Check className="h-5 w-5" aria-hidden /> {savingChange ? 'Saving…' : 'Save changes'}
+                  <Check className="h-5 w-5" aria-hidden /> {savingChange ? 'Saving…' : (props.edit.saveLabel ?? 'Save changes')}
                 </Button>
-                <LinkButton size="lg" variant="outline" href={props.edit.doneHref}>
-                  Cancel
-                </LinkButton>
+                {props.edit.onCancel ? (
+                  <Button size="lg" variant="outline" onClick={props.edit.onCancel}>
+                    Cancel
+                  </Button>
+                ) : (
+                  props.edit.doneHref && (
+                    <LinkButton size="lg" variant="outline" href={props.edit.doneHref}>
+                      Cancel
+                    </LinkButton>
+                  )
+                )}
               </div>
             </div>
           ) : (

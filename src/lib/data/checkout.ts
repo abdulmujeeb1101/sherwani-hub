@@ -1,7 +1,7 @@
 // Checkout (design §5.6): from the cart to an order waiting for its advance. One transaction
 // prices nothing from the browser: items, coupon, delivery, GST and the advance are all worked out
 // here, and the same code previews the totals on the review step.
-import type { Address, Coupon, Prisma } from '@/generated/prisma/client'
+import type { Address, Coupon, OrderSource, PaymentMethod, Prisma } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
 import { creditBalance } from '@/lib/data/account'
 import { priceCart, quoteOrdered, type PricedCartItem } from '@/lib/data/cart'
@@ -47,6 +47,8 @@ export type CheckoutErrorCode =
   | 'DEADLINE_NOT_POSSIBLE'
   | 'COUPON_NOT_FOUND'
   | `COUPON_${CouponRefusal}`
+  | 'ADVANCE_TOO_LOW'
+  | 'ADVANCE_TOO_HIGH'
 
 type Failure = { ok: false; code: CheckoutErrorCode; deadline?: DeadlineResult }
 
@@ -76,7 +78,7 @@ function deadlineItem(item: PricedCartItem): { garmentType: GarmentType; embroid
 }
 
 type Prepared = {
-  items: PricedCartItem[]
+  items: DirectItem[]
   address: Address | null
   coupon: Coupon | null
   discounts: Discount[]
@@ -91,7 +93,7 @@ type Prepared = {
  * Everything both the preview and the real order need. With `tx`, the coupon row is locked and its
  * uses counted inside the transaction, so a limited coupon can't be used twice at once.
  */
-async function prepare(customerId: string, input: CheckoutInput, items: PricedCartItem[], tx?: Tx): Promise<Prepared | Failure> {
+async function prepare(customerId: string, input: CheckoutInput, items: DirectItem[], tx?: Tx): Promise<Prepared | Failure> {
   const client = tx ?? db
   if (items.length === 0) return { ok: false, code: 'EMPTY_CART' }
   if (items.some((i) => i.price === null)) return { ok: false, code: 'ITEM_PROBLEM' }
@@ -177,23 +179,51 @@ export async function previewOrder(customerId: string, input: CheckoutInput): Pr
 /** Places the order for everything in the customer's cart. */
 export async function placeOrder(customerId: string, input: CheckoutInput): Promise<PlaceOrderResult> {
   const cart = await priceCart({ customerId }, { rush: input.rush })
+  return placeOrderFromItems(customerId, cart.items, input, { fromCart: true })
+}
+
+/** An item priced outside a cart (walk-in), with the measurements the shop took, if any. */
+export type DirectItem = PricedCartItem & { measurements?: { values: Record<string, number>; source: keyof typeof MEASUREMENT_STATUS } }
+
+export type PlaceOptions = {
+  /** The items are the customer's cart items: check they're still there, then empty the cart. */
+  fromCart?: boolean
+  source?: OrderSource
+  /** Paid at the counter now (walk-in): at least the advance, at most the total. */
+  paidNow?: { method: Extract<PaymentMethod, 'CASH' | 'UPI_COUNTER' | 'CARD_COUNTER'>; amount: number; staffId: string }
+}
+
+/** Places an order for already-priced items: the cart's, or a walk-in's (R14). */
+export async function placeOrderFromItems(
+  customerId: string,
+  items: DirectItem[],
+  input: CheckoutInput,
+  opts: PlaceOptions = {},
+): Promise<PlaceOrderResult> {
   return db.$transaction(
     async (tx) => {
       // One checkout at a time per customer: store credit and the cart can't be used twice.
       await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${customerId} FOR UPDATE`
-      const ids = cart.items.map((i) => i.id)
-      if (ids.length > 0 && (await tx.cartItem.count({ where: { id: { in: ids } } })) !== ids.length) {
+      const ids = items.map((i) => i.id)
+      if (opts.fromCart && ids.length > 0 && (await tx.cartItem.count({ where: { id: { in: ids } } })) !== ids.length) {
         return { ok: false, code: 'CART_CHANGED' }
       }
-      for (const item of cart.items) {
+      for (const item of items) {
         if (item.quoteId && (await quoteOrdered(tx, item.quoteId))) return { ok: false, code: 'ITEM_PROBLEM' }
       }
-      const prepared = await prepare(customerId, input, cart.items, tx)
+      const prepared = await prepare(customerId, input, items, tx)
       if ('ok' in prepared) return prepared
-      return createOrder(tx, customerId, input, prepared)
+      return createOrder(tx, customerId, input, prepared, opts)
     },
     { timeout: 20_000, maxWait: 15_000 },
   )
+}
+
+/** The totals an order of these items would have now (the walk-in screen's summary). Saves nothing. */
+export async function previewItems(customerId: string, items: DirectItem[], input: CheckoutInput): Promise<{ ok: true; totals: OrderTotals; deadline: DeadlineResult | null } | Failure> {
+  const prepared = await prepare(customerId, input, items)
+  if ('ok' in prepared) return prepared
+  return { ok: true, totals: prepared.totals, deadline: prepared.deadline }
 }
 
 /** The next order number for this year, e.g. SH-2026-00042. Callers hold the transaction. */
@@ -213,8 +243,10 @@ const MEASUREMENT_STATUS = {
   ENTERED: 'PENDING',
 } as const
 
-async function createOrder(tx: Tx, customerId: string, input: CheckoutInput, p: Prepared): Promise<PlaceOrderResult> {
+async function createOrder(tx: Tx, customerId: string, input: CheckoutInput, p: Prepared, opts: PlaceOptions = {}): Promise<PlaceOrderResult> {
   const { totals, settings } = p
+  if (opts.paidNow && opts.paidNow.amount < totals.advanceDue) return { ok: false, code: 'ADVANCE_TOO_LOW' }
+  if (opts.paidNow && opts.paidNow.amount > totals.total) return { ok: false, code: 'ADVANCE_TOO_HIGH' }
   const number = await nextOrderNumber(tx, settings.shop.invoicePrefix, p.today)
   const fullUpFront = totals.advanceDue >= totals.total
   const order = await tx.order.create({
@@ -249,7 +281,7 @@ async function createOrder(tx: Tx, customerId: string, input: CheckoutInput, p: 
       advanceDue: totals.advanceDue,
       advancePercent: settings.payments.advancePercent,
       couponId: p.coupon?.id ?? null,
-      source: p.items.every((i) => i.kind === 'QUOTE') ? 'QUOTE' : 'WEB',
+      source: opts.source ?? (p.items.every((i) => i.kind === 'QUOTE') ? 'QUOTE' : 'WEB'),
       ...(input.utm && Object.keys(input.utm).length > 0 ? { utm: input.utm } : {}),
     },
   })
@@ -285,8 +317,16 @@ async function createOrder(tx: Tx, customerId: string, input: CheckoutInput, p: 
         title: item.title,
         personName: item.personName,
         design: item.design ? (item.design as Prisma.InputJsonObject) : undefined,
-        measurements: profile ? (profile.values as Prisma.InputJsonValue) : undefined,
-        measurementStatus: profile ? MEASUREMENT_STATUS[profile.source] : 'PENDING',
+        measurements: item.measurements
+          ? (item.measurements.values as Prisma.InputJsonObject)
+          : profile
+            ? (profile.values as Prisma.InputJsonValue)
+            : undefined,
+        measurementStatus: item.measurements
+          ? MEASUREMENT_STATUS[item.measurements.source]
+          : profile
+            ? MEASUREMENT_STATUS[profile.source]
+            : 'PENDING',
         priceBreakdown: { ...price, ...(item.quoteId ? { quoteId: item.quoteId } : {}) } as unknown as Prisma.InputJsonObject,
         lineTotal: price.total,
         stage: 'NEW',
@@ -304,6 +344,24 @@ async function createOrder(tx: Tx, customerId: string, input: CheckoutInput, p: 
 
   if (p.coupon) {
     await tx.couponRedemption.create({ data: { couponId: p.coupon.id, orderId: order.id, customerId, amount: totals.discountTotal } })
+  }
+
+  // Paid at the counter (walk-in): recorded as paid now, through the same applyPayment as online
+  // payments (status, receipt, "order confirmed").
+  if (opts.paidNow) {
+    const paid = await tx.payment.create({
+      data: {
+        orderId: order.id,
+        purpose: opts.paidNow.amount >= totals.total ? 'FULL' : 'ADVANCE',
+        method: opts.paidNow.method,
+        amount: opts.paidNow.amount,
+        status: 'PAID',
+        paidAt: new Date(),
+        recordedById: opts.paidNow.staffId,
+      },
+    })
+    await applyPayment(tx, paid.id)
+    return { ok: true, orderId: order.id, number, paymentId: paid.id, amountDue: 0 }
   }
 
   // Store credit pays first; the provider is asked only for the rest.
@@ -326,6 +384,6 @@ async function createOrder(tx: Tx, customerId: string, input: CheckoutInput, p: 
       ? await tx.payment.create({ data: { orderId: order.id, purpose, method: paymentProvider().name, amount: amountDue } })
       : null
 
-  await tx.cartItem.deleteMany({ where: { id: { in: p.items.map((i) => i.id) } } })
+  if (opts.fromCart) await tx.cartItem.deleteMany({ where: { id: { in: p.items.map((i) => i.id) } } })
   return { ok: true, orderId: order.id, number, paymentId: payment?.id ?? null, amountDue }
 }

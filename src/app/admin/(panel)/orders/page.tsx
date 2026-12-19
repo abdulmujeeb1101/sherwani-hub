@@ -1,10 +1,10 @@
 // Orders desk: every order with filters by status and a search by number, phone or name.
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { Search } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 import { DataTable } from '@/components/admin/DataTable'
 import { Badge } from '@/components/ui/Badge'
-import { Button } from '@/components/ui/Button'
+import { Button, LinkButton } from '@/components/ui/Button'
 import { requireStaff } from '@/lib/auth/session'
 import { listOrdersForStaff, STATUS_FILTERS } from '@/lib/data/admin-orders'
 import { ORDER_STATUS_LABELS } from '@/lib/domain/stages'
@@ -30,7 +30,12 @@ export default async function OrdersPage({ searchParams }: PageProps<'/admin/ord
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <h1 className="text-4xl">Orders</h1>
+        <div className="flex flex-wrap items-center gap-4">
+          <h1 className="text-4xl">Orders</h1>
+          <LinkButton href="/admin/orders/new">
+            <Plus className="h-4 w-4" aria-hidden /> Walk-in order
+          </LinkButton>
+        </div>
         <form role="search" className="flex items-end gap-2" action="/admin/orders">
           <input type="hidden" name="status" value={status} />
           <label className="flex flex-col gap-1 text-sm font-semibold">
