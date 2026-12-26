@@ -70,8 +70,8 @@ export default async function StylesPage() {
             <p className="text-sm text-ink/80">
               The shop came with sample content so you could try everything: {samples.styles} styles, {samples.fabrics} fabrics, {samples.coupons} coupons,{' '}
               {samples.customers} demo customers with {samples.orders} orders and {samples.appointments} appointments, and sample reviews, gallery, blog
-              and FAQ. When your own styles and fabrics are in, remove the samples. Your own items and real customers are never touched. This can&apos;t be
-              undone.
+              and FAQ. When your own styles and fabrics are in, remove the samples. Your own items and real customers are never touched, nor is any
+              sample you have edited (it counts as yours). Samples that real orders use are switched off instead of removed. This can&apos;t be undone.
             </p>
             <ActionForm action={removeSampleContentAction} className="max-w-sm">
               <Input label="Type REMOVE to confirm" name="confirm" autoComplete="off" required />

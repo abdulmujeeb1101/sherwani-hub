@@ -281,19 +281,15 @@ export async function latestReviews(limit: number) {
   })
 }
 
-type PostHit = { slug: string; title: string; excerpt: string }
-
-export async function searchCatalog(
-  q: string,
-): Promise<{ styles: StyleCardData[]; fabrics: FabricCard[]; posts: PostHit[] }> {
+/**
+ * Styles and fabrics matching what the visitor typed, typos forgiven. Blog posts join the results
+ * in round 2, together with the blog's own pages (until then a result would lead nowhere).
+ */
+export async function searchCatalog(q: string): Promise<{ styles: StyleCardData[]; fabrics: FabricCard[] }> {
   const query = q.trim()
-  if (!query) return { styles: [], fabrics: [], posts: [] }
+  if (!query) return { styles: [], fabrics: [] }
 
-  const [cards, fabrics, posts] = await Promise.all([
-    listStyles({}),
-    listFabrics({}),
-    db.blogPost.findMany({ where: { publishedAt: { lte: new Date() } }, select: { slug: true, title: true, excerpt: true } }),
-  ])
+  const [cards, fabrics] = await Promise.all([listStyles({}), listFabrics({})])
   const rank = <T>(items: T[], score: (item: T) => number) =>
     items
       .map((item) => ({ item, s: score(item) }))
@@ -309,6 +305,5 @@ export async function searchCatalog(
       ),
     ),
     fabrics: rank(fabrics, (f) => Math.max(fuzzyScore(query, f.name), 0.8 * fuzzyScore(query, `${f.colourName} ${f.type}`))),
-    posts: rank(posts, (p) => Math.max(fuzzyScore(query, p.title), 0.8 * fuzzyScore(query, p.excerpt))),
   }
 }

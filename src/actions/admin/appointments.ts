@@ -1,10 +1,10 @@
 'use server'
-// Staff buttons on the appointments list: mark done / no-show / cancelled, and reschedule.
+// Staff buttons on the appointments list: mark done / no-show / cancelled, reschedule, and closed dates.
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import type { ActionState } from '@/actions/admin/orders'
 import { requireStaff } from '@/lib/auth/session'
-import { rescheduleAppointment, setAppointmentStatus, type AppointmentErrorCode } from '@/lib/data/appointments'
+import { addBlockedDate, removeBlockedDate, rescheduleAppointment, setAppointmentStatus, type AppointmentErrorCode } from '@/lib/data/appointments'
 
 const MESSAGES: Partial<Record<AppointmentErrorCode, string>> = {
   NOT_ALLOWED: "Your role can't change appointments.",
@@ -35,4 +35,28 @@ export async function rescheduleAction(id: string, _prev: ActionState, form: For
   if (!r.ok) return { error: MESSAGES[r.code] ?? 'Please check the details.' }
   revalidatePath('/admin/appointments')
   return { ok: 'Moved. The customer has been told the new time.' }
+}
+
+/** Closes a date for bookings (owner, sales). */
+export async function addBlockedDateAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  const staff = await requireStaff('OWNER', 'SALES')
+  const r = await addBlockedDate(staff, String(form.get('blockedDate') ?? ''), String(form.get('blockedReason') ?? ''))
+  if (!r.ok) return { error: r.code === 'BAD_INPUT' ? 'Choose today or a later date, and say why the shop is closed.' : (MESSAGES[r.code] ?? 'Please check the details.') }
+  revalidatePath('/admin/appointments')
+  revalidatePath('/book')
+  return {
+    ok: r.alreadyBooked
+      ? `Closed. ${r.alreadyBooked} appointment(s) are already booked that day: move or cancel them below.`
+      : 'Closed. No bookings can be made that day.',
+  }
+}
+
+/** Opens a closed date again. */
+export async function removeBlockedDateAction(id: string): Promise<ActionState> {
+  const staff = await requireStaff('OWNER', 'SALES')
+  const r = await removeBlockedDate(staff, id)
+  if (!r.ok) return { error: MESSAGES[r.code] ?? 'Please check the details.' }
+  revalidatePath('/admin/appointments')
+  revalidatePath('/book')
+  return { ok: 'Open again.' }
 }

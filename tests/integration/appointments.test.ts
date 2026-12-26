@@ -3,8 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { StaffUser } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
 import {
+  addBlockedDate,
   availableSlots,
   bookAppointment,
+  removeBlockedDate,
+  upcomingBlockedDates,
   rescheduleAppointment,
   sendAppointmentReminders,
   setAppointmentStatus,
@@ -172,5 +175,26 @@ describe('staffAppointments', () => {
     expect(forTailor).toMatchObject({ name: 'Arjun', phone: null, address: null, fee: 0, notes: null, videoUrl: null })
     const forSales = (await staffAppointments(date, 1, sales.role)).find((a) => a.id === visit.id)
     expect(forSales).toMatchObject({ name: 'Arjun Mehta', phone: visit.phone, notes: 'Prefers a deep maroon', videoUrl: visit.videoUrl })
+  })
+})
+
+describe('closed dates', () => {
+  it('owner or sales close a date (no slots, told what is already booked) and open it again; tailors may not', async () => {
+    const date = nextWeekday(2, 20)
+    const booked = await bookAppointment(booking(date, '12:00'))
+    if (!booked.ok) throw new Error(booked.code)
+    expect(await addBlockedDate(tailor, date, 'Eid')).toEqual({ ok: false, code: 'NOT_ALLOWED' })
+    expect(await addBlockedDate(sales, '2026-02-30', 'Eid')).toEqual({ ok: false, code: 'BAD_INPUT' })
+    expect(await addBlockedDate(sales, addDays(istDate(new Date()), -1), 'Yesterday')).toEqual({ ok: false, code: 'BAD_INPUT' })
+
+    expect(await addBlockedDate(sales, date, 'Eid')).toEqual({ ok: true, alreadyBooked: 1 })
+    expect((await availableSlots(date)).every((s) => !s.available)).toBe(true)
+    const row = (await upcomingBlockedDates()).find((b) => b.date === date)
+    expect(row).toMatchObject({ reason: 'Eid' })
+
+    expect(await removeBlockedDate(tailor, row!.id)).toEqual({ ok: false, code: 'NOT_ALLOWED' })
+    expect(await removeBlockedDate(sales, row!.id)).toEqual({ ok: true })
+    expect((await availableSlots(date)).some((s) => s.available)).toBe(true)
+    expect(await db.auditLog.count({ where: { entity: 'BlockedDate', action: { in: ['blocked_date.add', 'blocked_date.remove'] } } })).toBeGreaterThanOrEqual(2)
   })
 })

@@ -276,3 +276,39 @@ export async function sendAppointmentReminders(now = new Date()): Promise<number
   }
   return sent
 }
+
+// ─── Closed dates ─────────────────────────────────────────────────────────────
+
+/** Closed dates from today on, soonest first, for the staff list. */
+export async function upcomingBlockedDates(now = new Date()): Promise<{ id: string; date: string; reason: string }[]> {
+  const rows = await db.blockedDate.findMany({ where: { date: { gte: new Date(`${istDate(now)}T00:00:00Z`) } }, orderBy: { date: 'asc' } })
+  return rows.map((r) => ({ id: r.id, date: r.date.toISOString().slice(0, 10), reason: r.reason }))
+}
+
+/**
+ * Owner or sales close a date for bookings (a holiday, a day off): no slots are offered on it.
+ * Bookings already made for that day stay; their number comes back so staff can move them.
+ * Closing a date that is already closed just updates the reason.
+ */
+export async function addBlockedDate(staff: StaffUser, date: string, reason: string): Promise<{ ok: true; alreadyBooked: number } | Failure> {
+  if (!can(staff.role, 'orders.write')) return { ok: false, code: 'NOT_ALLOWED' }
+  const text = reason.trim().slice(0, 100)
+  if (!isCalendarDate(date) || date < istDate(new Date()) || !text) return { ok: false, code: 'BAD_INPUT' }
+  const day = new Date(`${date}T00:00:00Z`)
+  const row = await db.blockedDate.upsert({ where: { date: day }, create: { date: day, reason: text }, update: { reason: text } })
+  await db.auditLog.create({ data: { staffId: staff.id, action: 'blocked_date.add', entity: 'BlockedDate', entityId: row.id, after: { date, reason: text } } })
+  const alreadyBooked = await db.appointment.count({ where: { status: 'BOOKED', startsAt: { gte: istStartOfDay(date), lt: istStartOfDay(addDays(date, 1)) } } })
+  return { ok: true, alreadyBooked }
+}
+
+/** Opens a closed date again. */
+export async function removeBlockedDate(staff: StaffUser, id: string): Promise<{ ok: true } | Failure> {
+  if (!can(staff.role, 'orders.write')) return { ok: false, code: 'NOT_ALLOWED' }
+  const row = await db.blockedDate.findUnique({ where: { id } })
+  if (!row) return { ok: false, code: 'NOT_FOUND' }
+  await db.blockedDate.delete({ where: { id } })
+  await db.auditLog.create({
+    data: { staffId: staff.id, action: 'blocked_date.remove', entity: 'BlockedDate', entityId: id, before: { date: row.date.toISOString().slice(0, 10), reason: row.reason } },
+  })
+  return { ok: true }
+}

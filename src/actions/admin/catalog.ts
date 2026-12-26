@@ -189,6 +189,9 @@ export async function removeSampleContentAction(_prev: ActionState, form: FormDa
     ok:
       `Removed ${n.styles} styles, ${n.fabrics} fabrics, ${n.coupons} coupons, ${n.orders} demo orders and ${n.customers} demo customers, ` +
       `plus sample reviews, gallery, blog and FAQ.` +
-      (r.keptCustomers ? ` ${r.keptCustomers} demo customer(s) were kept because they have real orders.` : ''),
+      (r.keptCustomers ? ` ${r.keptCustomers} demo customer(s) were kept because they have real orders.` : '') +
+      (r.kept.styles + r.kept.fabrics + r.kept.coupons > 0
+        ? ` Real orders use ${r.kept.styles} sample style(s), ${r.kept.fabrics} fabric(s) and ${r.kept.coupons} coupon(s): those were kept but switched off.`
+        : ''),
   }
 }

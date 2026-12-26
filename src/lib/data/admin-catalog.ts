@@ -83,6 +83,9 @@ function fieldErrors(error: z.ZodError): Record<string, string> {
 
 const isUnique = (e: unknown) => (e as { code?: string }).code === 'P2002'
 
+/** A sample item staff edit becomes the shop's own: "Remove sample content" then leaves it. */
+const OWN = { isSample: false } as const
+
 async function audit(tx: Prisma.TransactionClient, staff: StaffUser, action: string, entity: string, entityId: string, before: unknown, after: unknown) {
   await tx.auditLog.create({
     data: {
@@ -134,7 +137,7 @@ export async function saveStyle(staff: StaffUser, input: StyleInput, id?: string
       if (id) {
         const before = await tx.style.findUnique({ where: { id } })
         if (!before) return { ok: false, code: 'NOT_FOUND' } as const
-        await tx.style.update({ where: { id }, data })
+        await tx.style.update({ where: { id }, data: { ...data, ...OWN } })
         await audit(tx, staff, 'style.update', 'Style', id, before, data)
         return { ok: true, id } as const
       }
@@ -160,6 +163,7 @@ export async function addStyleImage(staff: StaffUser, styleId: string, fileId: s
     if (!(await tx.style.findUnique({ where: { id: styleId }, select: { id: true } }))) return { ok: false, code: 'NOT_FOUND' } as const
     const last = await tx.styleImage.aggregate({ where: { styleId }, _max: { sort: true } })
     const image = await tx.styleImage.create({ data: { styleId, fileId, alt: text, sort: (last._max.sort ?? -1) + 1 } })
+    await tx.style.update({ where: { id: styleId }, data: OWN })
     await audit(tx, staff, 'style.image.add', 'Style', styleId, null, { imageId: image.id, fileId })
     return { ok: true } as const
   })
@@ -172,6 +176,7 @@ export async function removeStyleImage(staff: StaffUser, imageId: string): Promi
     const image = await tx.styleImage.findUnique({ where: { id: imageId } })
     if (!image) return { ok: false, code: 'NOT_FOUND' } as const
     await tx.styleImage.delete({ where: { id: imageId } })
+    await tx.style.update({ where: { id: image.styleId }, data: OWN })
     await audit(tx, staff, 'style.image.remove', 'Style', image.styleId, image, { removed: imageId })
     return { ok: true } as const
   })
@@ -191,7 +196,7 @@ export async function saveFabric(staff: StaffUser, input: FabricInput, id?: stri
       if (id) {
         const before = await tx.fabric.findUnique({ where: { id } })
         if (!before) return { ok: false, code: 'NOT_FOUND' } as const
-        await tx.fabric.update({ where: { id }, data })
+        await tx.fabric.update({ where: { id }, data: { ...data, ...OWN } })
         await audit(tx, staff, 'fabric.update', 'Fabric', id, before, data)
         return { ok: true, id } as const
       }
@@ -239,7 +244,7 @@ export async function saveCoupon(staff: StaffUser, input: CouponInput, id?: stri
       if (id) {
         const before = await tx.coupon.findUnique({ where: { id } })
         if (!before) return { ok: false, code: 'NOT_FOUND' } as const
-        await tx.coupon.update({ where: { id }, data })
+        await tx.coupon.update({ where: { id }, data: { ...data, ...OWN } })
         await audit(tx, staff, 'coupon.update', 'Coupon', id, before, data)
         return { ok: true, id } as const
       }

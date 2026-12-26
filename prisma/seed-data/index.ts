@@ -84,6 +84,8 @@ export async function seed(db: PrismaClient, opts: SeedOptions = {}): Promise<vo
       lowStockCm: 500,
       garmentTypes: garmentsFor(fab.type),
       isSample: true,
+      // Seeding again puts every sample back as it was, switched on.
+      active: true,
     }
     await db.fabric.upsert({ where: { slug: fab.slug }, create: { slug: fab.slug, ...fields }, update: fields })
   }
@@ -100,6 +102,7 @@ export async function seed(db: PrismaClient, opts: SeedOptions = {}): Promise<vo
       defaultOptions: s.options as Prisma.InputJsonValue,
       featured: Boolean(s.featured),
       isSample: true,
+      active: true,
     }
     await db.style.upsert({ where: { slug: s.slug }, create: { slug: s.slug, ...fields }, update: fields })
   }

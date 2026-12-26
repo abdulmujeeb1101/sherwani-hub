@@ -12,14 +12,14 @@ export default async function SearchPage({ searchParams }: PageProps<'/search'>)
   const raw = (await searchParams).q
   const q = (typeof raw === 'string' ? raw : '').slice(0, 100)
   const results = await searchCatalog(q)
-  const total = results.styles.length + results.fabrics.length + results.posts.length
+  const total = results.styles.length + results.fabrics.length
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
       <h1 className="text-5xl">Search</h1>
       <form method="get" role="search" className="mt-6 flex max-w-xl gap-2">
         <label htmlFor="q" className="sr-only">
-          Search styles, fabrics and articles
+          Search styles and fabrics
         </label>
         <input
           id="q"
@@ -71,21 +71,6 @@ export default async function SearchPage({ searchParams }: PageProps<'/search'>)
         </section>
       )}
 
-      {results.posts.length > 0 && (
-        <section className="mt-10">
-          <h2 className="text-3xl">Articles</h2>
-          <ul className="mt-4 flex flex-col gap-3">
-            {results.posts.map((p) => (
-              <li key={p.slug}>
-                <Link href={`/blog/${p.slug}`} className="font-semibold text-emerald hover:underline">
-                  {p.title}
-                </Link>
-                <p className="text-sm text-ink/75">{p.excerpt}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
     </div>
   )
 }

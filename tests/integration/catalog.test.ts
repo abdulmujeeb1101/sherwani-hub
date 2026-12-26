@@ -128,14 +128,13 @@ describe('searchCatalog', () => {
     expect(styles[0]!.garmentType).toBe('SHERWANI')
   })
 
-  it('finds fabrics and posts too', async () => {
-    const { fabrics, posts } = await searchCatalog('velvet')
+  it('finds fabrics too, but no blog posts until the blog has its pages (round 2)', async () => {
+    const { fabrics } = await searchCatalog('velvet')
     expect(fabrics.some((f) => f.slug === 'emerald-velvet')).toBe(true)
-    expect((await searchCatalog('sangeet')).posts.some((p) => p.slug === 'what-to-wear-for-your-sangeet')).toBe(true)
-    expect(posts).toBeDefined()
+    expect(Object.keys(await searchCatalog('sangeet')).sort()).toEqual(['fabrics', 'styles'])
   })
 
   it('returns nothing for an empty query', async () => {
-    expect(await searchCatalog('  ')).toEqual({ styles: [], fabrics: [], posts: [] })
+    expect(await searchCatalog('  ')).toEqual({ styles: [], fabrics: [] })
   })
 })

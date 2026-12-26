@@ -3,10 +3,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { StaffUser } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
 import { saveCoupon, saveFabric, saveOptionValue, saveStyle, setEnquiryStatus } from '@/lib/data/admin-catalog'
+import { addItem } from '@/lib/data/cart'
+import { placeOrder } from '@/lib/data/checkout'
 import { quoteDesign } from '@/lib/data/studio'
 import { removeSampleContent } from '@/lib/data/sample-content'
 import { seed, STAFF_EMAILS } from '../../prisma/seed-data'
-import { styleDesign } from './helpers'
+import { newCustomer, styleDesign } from './helpers'
 
 let owner: StaffUser
 let sales: StaffUser
@@ -137,5 +139,35 @@ describe('removeSampleContent', () => {
     expect(await db.style.count({ where: { id: realStyle.id } })).toBe(1)
     expect(await db.customer.count({ where: { id: realCustomer.id } })).toBe(1)
     expect(await db.auditLog.count({ where: { action: 'sample.remove', staffId: owner.id } })).toBe(1)
+  })
+
+  it('keeps what staff made their own, and switches off (but keeps) sample items real orders use', async () => {
+    await seed(db, { log: () => {} })
+    // The owner edits a sample coupon, so it is the shop's own now.
+    const coupon = await db.coupon.findFirstOrThrow({ where: { isSample: true } })
+    const edited = await saveCoupon(
+      owner,
+      { code: coupon.code, kind: coupon.kind, value: coupon.value, minOrder: coupon.minOrder, firstOrderOnly: coupon.firstOrderOnly, active: true },
+      coupon.id,
+    )
+    if (!edited.ok) throw new Error(edited.code)
+    // A real customer orders a sample style in its sample fabric.
+    const customer = await newCustomer()
+    const design = await styleDesign('ivory-raw-silk-sherwani')
+    const added = await addItem({ customerId: customer.id }, { kind: 'DESIGN', design })
+    if (!added.ok) throw new Error(added.code)
+    const placed = await placeOrder(customer.id, { fulfilment: 'PICKUP', rush: false })
+    if (!placed.ok) throw new Error(placed.code)
+    if (design.fabric.kind !== 'SHOP') throw new Error('expected a shop fabric')
+
+    const r = await removeSampleContent(owner)
+    if (!r.ok) throw new Error(r.code)
+
+    expect(await db.coupon.findUnique({ where: { id: coupon.id } })).toMatchObject({ isSample: false, active: true })
+    expect(await db.style.findUnique({ where: { slug: 'ivory-raw-silk-sherwani' } })).toMatchObject({ isSample: false, active: false })
+    expect(await db.fabric.findUnique({ where: { id: design.fabric.fabricId } })).toMatchObject({ isSample: false, active: false })
+    expect(r.kept.styles).toBeGreaterThanOrEqual(1)
+    expect(r.kept.fabrics).toBeGreaterThanOrEqual(1)
+    expect(await db.order.count({ where: { id: placed.orderId } })).toBe(1)
   })
 })

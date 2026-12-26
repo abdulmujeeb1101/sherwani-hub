@@ -1,9 +1,10 @@
-// Staff appointments: a day or week list with status buttons and rescheduling (design §5.5).
+// Staff appointments: a day or week list with status buttons and rescheduling (design §5.5), and
+// the dates the shop is closed for bookings (owner, sales).
 // Tailors see the list (to plan trials) without the customer's phone, address or fees.
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ChevronLeft, ChevronRight, Video } from 'lucide-react'
-import { rescheduleAction, setAppointmentStatusAction } from '@/actions/admin/appointments'
+import { addBlockedDateAction, removeBlockedDateAction, rescheduleAction, setAppointmentStatusAction } from '@/actions/admin/appointments'
 import { ActionForm, SubmitButton } from '@/components/admin/ActionForm'
 import { Badge } from '@/components/ui/Badge'
 import { Card, CardBody } from '@/components/ui/Card'
@@ -12,7 +13,7 @@ import { Input } from '@/components/ui/Input'
 import { APPOINTMENT_LABELS, APPOINTMENT_STATUS_LABELS } from '@/lib/appointment-labels'
 import { can } from '@/lib/auth/permissions'
 import { requireStaff } from '@/lib/auth/session'
-import { staffAppointments } from '@/lib/data/appointments'
+import { staffAppointments, upcomingBlockedDates } from '@/lib/data/appointments'
 import { addDays, isCalendarDate, istDate } from '@/lib/dates'
 import { istTimeOf } from '@/lib/domain/slots'
 import { formatINR } from '@/lib/money'
@@ -39,8 +40,8 @@ export default async function AppointmentsPage({ searchParams }: PageProps<'/adm
   const today = istDate(new Date())
   const date = typeof params.date === 'string' && isCalendarDate(params.date) ? params.date : today
   const days = view === 'week' ? 7 : 1
-  const list = await staffAppointments(date, days, staff.role)
   const manage = can(staff.role, 'orders.write')
+  const [list, blocked] = await Promise.all([staffAppointments(date, days, staff.role), manage ? upcomingBlockedDates() : []])
 
   const byDay = new Map<string, typeof list>()
   for (let i = 0; i < days; i++) byDay.set(addDays(date, i), [])
@@ -147,6 +148,43 @@ export default async function AppointmentsPage({ searchParams }: PageProps<'/adm
             ))}
           </section>
         ))
+      )}
+
+      {manage && (
+        <Card>
+          <CardBody className="flex flex-col gap-4">
+            <section aria-labelledby="closed-dates" className="flex flex-col gap-3">
+              <h2 id="closed-dates" className="text-2xl">
+                Closed dates
+              </h2>
+              <p className="text-sm text-ink/75">No appointments can be booked on these days (holidays, days off).</p>
+              {blocked.length === 0 ? (
+                <p className="text-sm text-ink/60">None coming up.</p>
+              ) : (
+                <ul className="flex flex-col gap-2 text-sm">
+                  {blocked.map((b) => (
+                    <li key={b.id} className="flex flex-wrap items-center gap-3">
+                      <span className="font-semibold">
+                        {new Date(`${b.date}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}
+                      </span>
+                      <span className="text-ink/75">{b.reason}</span>
+                      <ActionForm action={removeBlockedDateAction.bind(null, b.id)}>
+                        <SubmitButton variant="outline" pendingLabel="Opening…">
+                          Open again
+                        </SubmitButton>
+                      </ActionForm>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <ActionForm action={addBlockedDateAction} className="flex-row flex-wrap items-end">
+                <Input label="Date" name="blockedDate" type="date" min={today} required />
+                <Input label="Why" name="blockedReason" maxLength={100} placeholder="e.g. Eid, shop closed" required />
+                <SubmitButton pendingLabel="Saving…">Close this date</SubmitButton>
+              </ActionForm>
+            </section>
+          </CardBody>
+        </Card>
       )}
     </div>
   )
