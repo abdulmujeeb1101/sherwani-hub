@@ -1,5 +1,7 @@
 // Every message the shop sends (design §9). `{name}` is a variable. WhatsApp needs each template
-// approved by Meta under the name `sh_<template>`, with the variables in `params` order.
+// approved by Meta under the name `sh_<template>`, with the variables in `params` order; an SMS
+// fallback (MSG91) fills its DLT template's var1, var2, … from the same `params`. A WhatsApp
+// variable can't be empty, so nothing in `params` may be optional.
 
 type Def = {
   text: string
@@ -46,17 +48,23 @@ const TEMPLATES = {
     subject: 'Order {number} was delivered',
     params: ['number', 'until', 'link'],
   },
+  // {details} is always filled (WhatsApp refuses empty variables): the video link, the order, the
+  // home visit, or where the shop is.
   APPOINTMENT_BOOKED: {
-    text: 'Your {type} at {shop} is booked for {when}.{extra}',
+    text: 'Your {type} at {shop} is booked for {when}. {details}',
     subject: 'Your {type} is booked',
-    params: ['type', 'when'],
-    optional: ['extra'],
+    params: ['type', 'when', 'details'],
   },
+  APPOINTMENT_MOVED: {
+    text: 'Your {type} at {shop} has moved to {when}. {details}',
+    subject: 'Your {type} has moved',
+    params: ['type', 'when', 'details'],
+  },
+  // Sent up to a day before; it names the day, since "tomorrow" may be wrong.
   APPOINTMENT_REMINDER: {
-    text: 'Reminder: your {type} at {shop} is tomorrow, {when}.{extra}',
-    subject: 'Reminder: your {type} tomorrow',
-    params: ['type', 'when'],
-    optional: ['extra'],
+    text: 'Reminder: your {type} at {shop} is on {when}. {details}',
+    subject: 'Reminder: your {type} on {when}',
+    params: ['type', 'when', 'details'],
   },
   QUOTE_READY: {
     text: 'Your quote is ready: {price}, made in about {days} days. See it here: {link}',

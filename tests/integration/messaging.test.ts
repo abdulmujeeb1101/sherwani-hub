@@ -4,7 +4,8 @@ import { db } from '@/lib/db'
 import { renderTemplate } from '@/lib/integrations/messaging/templates'
 import { enqueueMessage, processOutbox } from '@/lib/integrations/messaging/outbox'
 import { createMetaSender } from '@/lib/integrations/messaging/whatsapp-meta'
-import type { MessageSender, Senders } from '@/lib/integrations/messaging/types'
+import { createMsg91Sender, parseSmsTemplateIds } from '@/lib/integrations/messaging/sms-msg91'
+import { UnsendableMessageError, type MessageSender, type Senders } from '@/lib/integrations/messaging/types'
 
 const ok = (name = 'fake'): MessageSender => ({ name, send: async () => ({ providerMessageId: `${name}-1` }) })
 const failing: MessageSender = {
@@ -176,5 +177,60 @@ describe('WhatsApp Cloud API sender', () => {
     await expect(
       sender.send({ id: 'n', channel: 'WHATSAPP', to: '+911', template: 'OTP', body: '', whatsapp: { template: 't', params: [] } }),
     ).rejects.toThrow(/401/)
+  })
+})
+
+describe('MSG91 SMS sender', () => {
+  /** A fake MSG91 that records each request. */
+  function fakeMsg91() {
+    const calls: { template_id: string; recipients: Record<string, string>[] }[] = []
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      calls.push(JSON.parse(String(init.body)))
+      return new Response(JSON.stringify({ type: 'success', message: 'req-1' }), { status: 200 })
+    }) as unknown as typeof fetch
+    return { calls, fetchImpl }
+  }
+  const message = (template: 'OTP' | 'TRIAL_READY' | 'ORDER_READY', params: string[]) => ({
+    id: 'n1', channel: 'SMS' as const, to: '+919876543210', template, body: 'text', whatsapp: { template: `sh_${template.toLowerCase()}`, params },
+  })
+
+  it('sends each message on its own registered (DLT) template, variables in order', async () => {
+    const { calls, fetchImpl } = fakeMsg91()
+    const sender = createMsg91Sender({ authKey: 'k', templateId: 'otp-tpl', templates: { TRIAL_READY: 'trial-tpl' }, fetchImpl })
+    await sender.send(message('OTP', ['123456']))
+    await sender.send(message('TRIAL_READY', ['SH-2026-00003', 'https://x/book']))
+    expect(calls.map((c) => c.template_id)).toEqual(['otp-tpl', 'trial-tpl'])
+    expect(calls[1]!.recipients[0]).toEqual({ mobiles: '919876543210', var1: 'SH-2026-00003', var2: 'https://x/book' })
+  })
+
+  it('never sends another message on the sign-in code template', async () => {
+    const { calls, fetchImpl } = fakeMsg91()
+    const sender = createMsg91Sender({ authKey: 'k', templateId: 'otp-tpl', templates: {}, fetchImpl })
+    await expect(sender.send(message('ORDER_READY', ['SH-1', '₹5,000', 'https://x/pay']))).rejects.toBeInstanceOf(UnsendableMessageError)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('reads the list of registered templates, refusing names it does not know', () => {
+    expect(parseSmsTemplateIds(' TRIAL_READY=abc12, ORDER_READY = def-34 ')).toEqual({ TRIAL_READY: 'abc12', ORDER_READY: 'def-34' })
+    expect(parseSmsTemplateIds(undefined)).toEqual({})
+    expect(() => parseSmsTemplateIds('ORDER_SHIPPED=x')).toThrow(/ORDER_SHIPPED/)
+    expect(() => parseSmsTemplateIds('TRIAL_READY')).toThrow(/NAME=ID/)
+  })
+})
+
+describe('an SMS with no registered template', () => {
+  it('is skipped at once with the reason, not retried', async () => {
+    const unsendable: MessageSender = {
+      name: 'msg91',
+      send: async () => {
+        throw new UnsendableMessageError('No SMS template is registered for TRIAL_READY')
+      },
+    }
+    const row = await enqueueMessage({ channel: 'SMS', to: phone(), template: 'TRIAL_READY', vars: { number: 'SH-2026-00004', link: 'https://x/book' } })
+    await processOutbox(50, senders({ SMS: unsendable }))
+    expect(await db.notification.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({
+      status: 'SKIPPED',
+      error: 'No SMS template is registered for TRIAL_READY',
+    })
   })
 })

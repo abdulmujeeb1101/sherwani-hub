@@ -63,8 +63,8 @@ missing for any service you switch on.
 | Service | Stand-in | Real | Settings to fill |
 |---|---|---|---|
 | Payments | `PAYMENTS_PROVIDER=test` | `razorpay` | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`; point Razorpay's webhook at `https://<your site>/api/webhooks/razorpay` |
-| Sign-in codes by SMS | `SMS_PROVIDER=test` | `msg91` | `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` (needs DLT registration in India) |
-| WhatsApp messages | `WHATSAPP_PROVIDER=test` | `meta` | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` (templates must be approved by Meta) |
+| Sign-in codes by SMS | `SMS_PROVIDER=test` | `msg91` | `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` (needs DLT registration in India); optionally `MSG91_TEMPLATES` (NAME=ID list) for the order and appointment messages that should fall back to SMS when WhatsApp fails — each needs its own DLT template, with the same variables in the same order as its WhatsApp template |
+| WhatsApp messages | `WHATSAPP_PROVIDER=test` | `meta` | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` (every message in `src/lib/integrations/messaging/templates.ts` must be approved by Meta as `sh_<name>`, e.g. `sh_appointment_moved`, with its variables in `params` order) |
 | Email | `EMAIL_PROVIDER=test` | `smtp` | `SMTP_URL`, `EMAIL_FROM` |
 | Shipping | `SHIPPING_PROVIDER=manual` | (round 2) | staff type the courier and tracking number |
 | Analytics | off | Google Analytics, Meta Pixel, Clarity | `NEXT_PUBLIC_GA_ID`, `NEXT_PUBLIC_META_PIXEL_ID`, `NEXT_PUBLIC_CLARITY_ID`; set them before `npm run build`. They load only for visitors who allow analytics. |

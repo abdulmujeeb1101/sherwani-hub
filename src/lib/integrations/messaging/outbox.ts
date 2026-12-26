@@ -4,7 +4,7 @@ import type { Notification, Prisma } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
 import { defaultSenders } from '@/lib/integrations/messaging'
 import { renderTemplate, type TemplateName } from '@/lib/integrations/messaging/templates'
-import type { Channel, Senders } from '@/lib/integrations/messaging/types'
+import { UnsendableMessageError, type Channel, type Senders } from '@/lib/integrations/messaging/types'
 
 const MAX_ATTEMPTS = 4
 /** Wait before retry n (after the 1st, 2nd and 3rd failure). */
@@ -94,6 +94,10 @@ async function attemptSend(row: Notification, senders: Senders): Promise<Notific
     })
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e)
+    // Retrying can't help (e.g. no SMS template registered for it): keep the reason and stop.
+    if (e instanceof UnsendableMessageError) {
+      return db.notification.update({ where: { id: row.id }, data: { status: 'SKIPPED', provider: sender.name, error } })
+    }
     if (row.attempts < MAX_ATTEMPTS) {
       return db.notification.update({
         where: { id: row.id },

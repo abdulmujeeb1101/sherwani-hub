@@ -10,7 +10,9 @@ import {
   setAppointmentStatus,
   staffAppointments,
 } from '@/lib/data/appointments'
+import { formatWhen } from '@/lib/appointment-labels'
 import { addDays, istDate } from '@/lib/dates'
+import { renderTemplate } from '@/lib/integrations/messaging/templates'
 import { getSettings } from '@/lib/settings'
 import { seed, STAFF_EMAILS } from '../../prisma/seed-data'
 
@@ -80,6 +82,11 @@ describe('bookAppointment', () => {
     const video = await bookAppointment(booking(date, '15:00', { type: 'VIDEO' }))
     if (!video.ok) throw new Error(video.code)
     expect(video.appointment.videoUrl).toMatch(/^https:\/\/meet\.jit\.si\/SherwaniHub-[A-Za-z0-9]{12}$/)
+    // The link travels in the WhatsApp message itself (its variables), not only in the stored text.
+    const sent = await db.notification.findFirstOrThrow({ where: { to: video.appointment.phone, template: 'APPOINTMENT_BOOKED' } })
+    const { whatsapp } = renderTemplate('APPOINTMENT_BOOKED', sent.vars as Record<string, string>)
+    expect(whatsapp.params.join(' ')).toContain(video.appointment.videoUrl!)
+    expect(whatsapp.params.every((p) => p.trim() !== '')).toBe(true)
 
     const { hours } = await getSettings()
     const away = await bookAppointment(booking(date, '16:00', { type: 'HOME_VISIT', address: { line1: '1 Road', city: 'Elsewhere', pincode: '400001' } }))
@@ -107,7 +114,12 @@ describe('staff changes', () => {
     if (!r.ok) throw new Error(r.code)
     const moved = await rescheduleAppointment(r.appointment.id, date, '14:30', sales)
     expect(moved).toEqual({ ok: true })
-    expect((await db.appointment.findUniqueOrThrow({ where: { id: r.appointment.id } })).startsAt.toISOString()).toBe(`${date}T09:00:00.000Z`)
+    const after = await db.appointment.findUniqueOrThrow({ where: { id: r.appointment.id } })
+    expect(after.startsAt.toISOString()).toBe(`${date}T09:00:00.000Z`)
+    // The customer is told it moved (not "booked" again, which reads like a second appointment).
+    const told = await db.notification.findFirstOrThrow({ where: { to: r.appointment.phone, template: 'APPOINTMENT_MOVED' } })
+    expect(told.body).toContain(`has moved to ${formatWhen(after.startsAt)}`)
+    expect(await db.notification.count({ where: { to: r.appointment.phone, template: 'APPOINTMENT_BOOKED' } })).toBe(1)
     expect(await setAppointmentStatus(r.appointment.id, 'DONE', tailor)).toEqual({ ok: false, code: 'NOT_ALLOWED' })
     expect(await setAppointmentStatus(r.appointment.id, 'NO_SHOW', sales)).toEqual({ ok: true })
   })
@@ -132,6 +144,10 @@ describe('sendAppointmentReminders', () => {
     await sendAppointmentReminders()
     expect(await db.notification.count({ where: { to: soon.phone, template: 'APPOINTMENT_REMINDER' } })).toBe(1)
     expect(await db.notification.count({ where: { to: later.phone, template: 'APPOINTMENT_REMINDER' } })).toBe(0)
+    // It names the day and time instead of saying "tomorrow" (it may be later today).
+    const reminder = await db.notification.findFirstOrThrow({ where: { to: soon.phone, template: 'APPOINTMENT_REMINDER' } })
+    expect(reminder.body).toContain(formatWhen(soon.startsAt))
+    expect(reminder.body).not.toMatch(/tomorrow/i)
   })
 })
 

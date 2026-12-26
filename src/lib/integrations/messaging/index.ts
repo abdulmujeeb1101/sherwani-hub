@@ -1,6 +1,6 @@
 // Picks the real provider or the stand-in for each channel from the environment.
 import { createSmtpSender } from '@/lib/integrations/messaging/email-smtp'
-import { createMsg91Sender } from '@/lib/integrations/messaging/sms-msg91'
+import { createMsg91Sender, parseSmsTemplateIds } from '@/lib/integrations/messaging/sms-msg91'
 import type { MessageSender, Senders } from '@/lib/integrations/messaging/types'
 import { createMetaSender } from '@/lib/integrations/messaging/whatsapp-meta'
 
@@ -28,7 +28,11 @@ export function defaultSenders(env: NodeJS.ProcessEnv = process.env): Senders {
         : testSender,
     SMS:
       env.SMS_PROVIDER === 'msg91'
-        ? createMsg91Sender({ authKey: required(env, 'MSG91_AUTH_KEY'), templateId: required(env, 'MSG91_TEMPLATE_ID') })
+        ? createMsg91Sender({
+            authKey: required(env, 'MSG91_AUTH_KEY'),
+            templateId: required(env, 'MSG91_TEMPLATE_ID'),
+            templates: parseSmsTemplateIds(env.MSG91_TEMPLATES),
+          })
         : testSender,
     EMAIL:
       env.EMAIL_PROVIDER === 'smtp'

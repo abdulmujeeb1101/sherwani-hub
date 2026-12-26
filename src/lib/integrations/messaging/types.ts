@@ -24,3 +24,11 @@ export type MessageSender = {
 }
 
 export type Senders = Record<Channel, MessageSender>
+
+/**
+ * A message this provider can never send as it is set up (e.g. no registered SMS template for it).
+ * The outbox marks it SKIPPED with the reason at once instead of retrying.
+ */
+export class UnsendableMessageError extends Error {
+  override name = 'UnsendableMessageError'
+}

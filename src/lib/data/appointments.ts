@@ -110,27 +110,35 @@ async function slotTimes(date: string, time: string): Promise<{ startsAt: Date; 
   return { startsAt, endsAt: new Date(startsAt.getTime() + hours.slotMinutes * 60_000) }
 }
 
-function messageExtra(a: Pick<Appointment, 'videoUrl' | 'type'> & { orderNumber?: string | null }): string {
-  if (a.videoUrl) return ` Join the video call here: ${a.videoUrl}`
-  if (a.orderNumber) return ` Order ${a.orderNumber}.`
-  if (a.type === 'HOME_VISIT') return ' We will come to the address you gave.'
-  return ''
+/** The last part of an appointment message: never empty, since WhatsApp refuses empty variables. */
+function messageDetails(a: Pick<Appointment, 'videoUrl' | 'type'> & { orderNumber?: string | null }, shopAddress: readonly string[]): string {
+  if (a.videoUrl) return `Join the video call here: ${a.videoUrl}`
+  if (a.type === 'HOME_VISIT') return a.orderNumber ? `Order ${a.orderNumber}. We will come to the address you gave.` : 'We will come to the address you gave.'
+  const where = shopAddress.length ? `See you at ${shopAddress.join(', ')}.` : 'See you at the shop.'
+  return a.orderNumber ? `Order ${a.orderNumber}. ${where}` : where
 }
 
-async function sendBooked(tx: Tx, a: Appointment, orderNumber?: string | null) {
+/** The vars every appointment message uses (booked, moved, reminder). */
+async function appointmentVars(a: Appointment, orderNumber?: string | null): Promise<Record<string, string>> {
   const { shop } = await getSettings()
+  return { type: APPOINTMENT_NOUNS[a.type], when: formatWhen(a.startsAt), shop: shop.name, details: messageDetails({ ...a, orderNumber }, shop.addressLines) }
+}
+
+async function sendAppointmentMessage(tx: Tx, template: 'APPOINTMENT_BOOKED' | 'APPOINTMENT_MOVED', a: Appointment, orderNumber?: string | null) {
   await enqueueMessage(
     {
       channel: 'WHATSAPP',
       to: a.phone,
-      template: 'APPOINTMENT_BOOKED',
-      vars: { type: APPOINTMENT_NOUNS[a.type], when: formatWhen(a.startsAt), shop: shop.name, extra: messageExtra({ ...a, orderNumber }) },
+      template,
+      vars: await appointmentVars(a, orderNumber),
       customerId: a.customerId ?? undefined,
       orderId: a.orderId ?? undefined,
     },
     { tx },
   )
 }
+
+const sendBooked = (tx: Tx, a: Appointment, orderNumber?: string | null) => sendAppointmentMessage(tx, 'APPOINTMENT_BOOKED', a, orderNumber)
 
 export async function bookAppointment(input: BookingInput, customerId?: string): Promise<{ ok: true; appointment: Appointment } | Failure> {
   const parsed = Booking.safeParse(input)
@@ -190,7 +198,7 @@ export async function rescheduleAppointment(id: string, date: string, time: stri
     await tx.auditLog.create({
       data: { staffId: staff.id, action: 'appointment.reschedule', entity: 'Appointment', entityId: id, before: { startsAt: current.startsAt }, after: { startsAt: times.startsAt } },
     })
-    await sendBooked(tx, moved, current.order?.number)
+    await sendAppointmentMessage(tx, 'APPOINTMENT_MOVED', moved, current.order?.number)
     return { ok: true } as const
   })
 }
@@ -245,7 +253,6 @@ export async function sendAppointmentReminders(now = new Date()): Promise<number
     include: { order: { select: { number: true } } },
     take: 200,
   })
-  const { shop } = await getSettings()
   let sent = 0
   for (const a of due) {
     if (a.startsAt.getTime() - a.createdAt.getTime() < 24 * 3600_000) continue
@@ -257,7 +264,7 @@ export async function sendAppointmentReminders(now = new Date()): Promise<number
           channel: 'WHATSAPP',
           to: a.phone,
           template: 'APPOINTMENT_REMINDER',
-          vars: { type: APPOINTMENT_NOUNS[a.type], when: formatWhen(a.startsAt), shop: shop.name, extra: messageExtra({ ...a, orderNumber: a.order?.number }) },
+          vars: await appointmentVars(a, a.order?.number),
           customerId: a.customerId ?? undefined,
           orderId: a.orderId ?? undefined,
         },

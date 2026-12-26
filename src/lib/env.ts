@@ -4,6 +4,7 @@
 // secrets must be long, and the site must be on https. ALLOW_TEST_PROVIDERS=true lifts those
 // three rules for trying a production build on this laptop only; never set it on the real server.
 import { z } from 'zod'
+import { parseSmsTemplateIds } from '@/lib/integrations/messaging/sms-msg91'
 
 const filled = z.string().trim().min(1, 'is empty')
 const optional = z.string().optional()
@@ -25,6 +26,7 @@ const Schema = z.object({
   SMS_PROVIDER: z.enum(['test', 'msg91']).default('test'),
   MSG91_AUTH_KEY: optional,
   MSG91_TEMPLATE_ID: optional,
+  MSG91_TEMPLATES: optional,
   EMAIL_PROVIDER: z.enum(['test', 'smtp']).default('test'),
   SMTP_URL: optional,
   SHIPPING_PROVIDER: z.enum(['manual', 'shiprocket']).default('manual'),
@@ -68,6 +70,11 @@ export function assertEnv(env: NodeJS.ProcessEnv = process.env): Env {
   for (const need of NEEDS) {
     if (!need.when(e)) continue
     for (const key of need.keys) if (!e[key]?.trim()) problems.push(`${key} is needed for the provider you switched on`)
+  }
+  try {
+    parseSmsTemplateIds(e.MSG91_TEMPLATES)
+  } catch (error) {
+    problems.push(`MSG91_TEMPLATES: ${(error as Error).message}`)
   }
   if (e.NODE_ENV === 'production' && e.ALLOW_TEST_PROVIDERS !== 'true') {
     if (e.PAYMENTS_PROVIDER === 'test') problems.push('PAYMENTS_PROVIDER is "test": customers could order without paying')

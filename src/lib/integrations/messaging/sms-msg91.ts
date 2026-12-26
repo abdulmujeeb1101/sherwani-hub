@@ -1,23 +1,45 @@
-// SMS through MSG91's Flow API. India requires every SMS template to be registered (DLT); the
-// registered template's variables are filled from the WhatsApp params (OTP: the code), or the body.
-import type { MessageSender } from '@/lib/integrations/messaging/types'
+// SMS through MSG91's Flow API. India requires every SMS template to be registered (DLT), and each
+// kind of message needs its own: MSG91_TEMPLATE_ID is the sign-in code template, MSG91_TEMPLATES
+// lists the others as NAME=ID (e.g. TRIAL_READY=65f0…,APPOINTMENT_REMINDER=65f1…). Register each
+// with the same variables, in the same order, as its WhatsApp template (see templates.ts). A message
+// with no registered template is never sent on another one: it is skipped, with the reason.
+import { TEMPLATE_NAMES, type TemplateName } from '@/lib/integrations/messaging/templates'
+import { UnsendableMessageError, type MessageSender } from '@/lib/integrations/messaging/types'
+
+/** Reads MSG91_TEMPLATES ("NAME=ID,NAME=ID"). Throws on a malformed entry or an unknown message name. */
+export function parseSmsTemplateIds(raw: string | undefined): Partial<Record<TemplateName, string>> {
+  const ids: Partial<Record<TemplateName, string>> = {}
+  for (const entry of (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean)) {
+    const match = /^([A-Z_]+)\s*=\s*([\w-]+)$/.exec(entry)
+    if (!match) throw new Error(`"${entry}" is not NAME=ID`)
+    const name = match[1] as TemplateName
+    if (!TEMPLATE_NAMES.includes(name)) throw new Error(`"${match[1]}" is not a message the shop sends`)
+    ids[name] = match[2]!
+  }
+  return ids
+}
 
 export function createMsg91Sender(cfg: {
   authKey: string
+  /** The sign-in code (OTP) template. */
   templateId: string
+  /** Templates registered for the other messages. */
+  templates: Partial<Record<TemplateName, string>>
   fetchImpl?: typeof fetch
 }): MessageSender {
   const doFetch = cfg.fetchImpl ?? fetch
   return {
     name: 'msg91',
     async send(m) {
+      const templateId = m.template === 'OTP' ? cfg.templateId : cfg.templates[m.template]
+      if (!templateId) throw new UnsendableMessageError(`No SMS template is registered for ${m.template} (add it to MSG91_TEMPLATES)`)
       const values = m.whatsapp.params.length ? m.whatsapp.params : [m.body]
       const recipient: Record<string, string> = { mobiles: m.to.replace(/\D/g, '') }
       values.forEach((v, i) => (recipient[`var${i + 1}`] = v))
       const res = await doFetch('https://control.msg91.com/api/v5/flow', {
         method: 'POST',
         headers: { authkey: cfg.authKey, 'Content-Type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ template_id: cfg.templateId, short_url: '0', recipients: [recipient] }),
+        body: JSON.stringify({ template_id: templateId, short_url: '0', recipients: [recipient] }),
       })
       const text = await res.text()
       if (!res.ok) throw new Error(`SMS send failed (${res.status}): ${text.slice(0, 300)}`)

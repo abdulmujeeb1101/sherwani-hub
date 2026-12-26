@@ -32,6 +32,11 @@ describe('assertEnv', () => {
     expect(() => assertEnv(prod({ TRUSTED_PROXY_HOPS: '0' }))).toThrow(/TRUSTED_PROXY_HOPS/)
   })
 
+  it('checks the list of registered SMS templates', () => {
+    expect(assertEnv(prod({ MSG91_TEMPLATES: 'TRIAL_READY=abc,ORDER_READY=def' })).MSG91_TEMPLATES).toBe('TRIAL_READY=abc,ORDER_READY=def')
+    expect(() => assertEnv(prod({ MSG91_TEMPLATES: 'ORDER_SHIPPED=abc' }))).toThrow(/MSG91_TEMPLATES/)
+  })
+
   it('refuses test payments or test SMS in production', () => {
     expect(() => assertEnv(prod({ PAYMENTS_PROVIDER: 'test' }))).toThrow(/PAYMENTS_PROVIDER/)
     expect(() => assertEnv(prod({ SMS_PROVIDER: 'test' }))).toThrow(/SMS_PROVIDER/)
