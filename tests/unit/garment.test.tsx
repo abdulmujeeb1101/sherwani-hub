@@ -12,6 +12,21 @@ describe('GarmentSvg', () => {
     expect(render(defaultSpec(type))).toContain('data-layer="body"')
   })
 
+  it('gives each drawing its own ids, even the same outfit twice on one page', () => {
+    const spec = defaultSpec('SHERWANI')
+    const html = renderToStaticMarkup(
+      <>
+        <GarmentSvg spec={spec} title="Emerald sherwani" />
+        <GarmentSvg spec={spec} title="Emerald sherwani" />
+      </>,
+    )
+    const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]!)
+    expect(ids.length).toBeGreaterThan(2)
+    expect(new Set(ids).size).toBe(ids.length)
+    // References inside each drawing still point at its own ids.
+    for (const ref of html.matchAll(/url\(#([^)]+)\)/g)) expect(ids).toContain(ref[1])
+  })
+
   it('is an image with a title for screen readers', () => {
     const html = render(defaultSpec('SHERWANI'), 'Emerald velvet sherwani')
     expect(html).toMatch(/<svg[^>]*role="img"/)

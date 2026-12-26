@@ -1,5 +1,6 @@
 // The drawn outfit: a front view on a faceless dress form that follows every studio choice.
 // Used for style cards without photos, the design-studio preview, and job cards.
+import { useId } from 'react'
 import { hashId } from '@/components/garment/colour'
 import { Bottom } from '@/components/garment/parts/bottom'
 import { BodyAddOns, HeadAddOns } from '@/components/garment/parts/addons'
@@ -21,8 +22,10 @@ export function GarmentSvg({
   title: string
   className?: string
 }) {
-  // Stable per outfit, so pages showing several outfits never share pattern ids.
-  const id = `g${hashId(JSON.stringify(spec) + title)}`
+  // A hash of the outfit plus React's id for this drawing: the same outfit can appear twice on a
+  // page (the home page's hero and its card), and ids must still be unique there. Only letters,
+  // digits, _ and - are kept, so url(#…) references work.
+  const id = `g${hashId(JSON.stringify(spec) + title)}${useId().replace(/[^\w-]/g, '')}`
   const fill = textureFill(id, spec.texture, spec.fabricHex)
 
   return (
