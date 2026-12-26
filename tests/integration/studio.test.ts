@@ -135,6 +135,23 @@ describe('quoteDesign deadline', () => {
     expect(rushed.price.parts.rush).toBeGreaterThan(0)
   })
 
+  it('counts the extra days of the options chosen', async () => {
+    const d = await styleDesign('emerald-zardosi-sherwani')
+    const before = await quoteDesign(d, { eventDate: daysFromToday(120) })
+    if (!before.ok) throw new Error('expected a price')
+    const [groupCode, chosen] = Object.entries(d.options)[0]!
+    const value = await db.optionValue.findFirstOrThrow({ where: { code: Array.isArray(chosen) ? chosen[0] : chosen, group: { code: groupCode } } })
+    await db.optionValue.update({ where: { id: value.id }, data: { extraDays: value.extraDays + 5 } })
+    try {
+      const after = await quoteDesign(d, { eventDate: daysFromToday(120) })
+      if (!after.ok) throw new Error('expected a price')
+      expect(after.extraDays).toBe(before.extraDays + 5)
+      expect(after.deadline!.makingDays).toBe(before.deadline!.makingDays + 5)
+    } finally {
+      await db.optionValue.update({ where: { id: value.id }, data: { extraDays: value.extraDays } })
+    }
+  })
+
   it('has no deadline without an event date, and refuses a date it cannot read', async () => {
     const d = await styleDesign('white-linen-kurta')
     const q = await quoteDesign(d)

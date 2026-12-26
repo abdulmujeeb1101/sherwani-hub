@@ -13,10 +13,16 @@ const MESSAGES: Partial<Record<QuoteErrorCode, string>> = {
   NOT_QUOTED: 'This quote was already accepted or closed.',
 }
 
+/** Fields are named per quote (`rupees-<id>`, …), since several answer forms share the page. */
 export async function answerQuoteAction(id: string, _prev: ActionState, form: FormData): Promise<ActionState> {
   const staff = await requireStaff('OWNER', 'SALES')
-  const price = Math.round(Number(form.get('rupees')) * 100)
-  const r = await answerQuote(id, { price, makingDays: Number(form.get('makingDays')), staffNote: String(form.get('staffNote') ?? '') }, staff)
+  const field = (name: string) => form.get(`${name}-${id}`)
+  const price = Math.round(Number(field('rupees')) * 100)
+  const r = await answerQuote(
+    id,
+    { price, makingDays: Number(field('makingDays')), staffNote: String(field('staffNote') ?? ''), hasEmbroidery: field('hasEmbroidery') === 'on' },
+    staff,
+  )
   if (!r.ok) return { error: MESSAGES[r.code] ?? 'Please check the details.' }
   revalidatePath('/admin/quotes')
   return { ok: `Sent: ${formatINR(price)}. The customer has been told.` }

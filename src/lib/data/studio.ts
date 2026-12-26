@@ -40,6 +40,8 @@ export type DesignQuote =
       title: string
       styleId: string
       spec: RenderSpec
+      /** Making days the chosen options add (on top of the garment and embroidery). */
+      extraDays: number
       /** Only when an event date was given. */
       deadline?: DeadlineResult
     }
@@ -89,12 +91,14 @@ export async function quoteDesign(input: unknown, opts: QuoteDesignOptions = {})
     fabric: fabric ? { colourHex: fabric.colourHex, texture: fabric.texture } : null,
     values,
   })
+  // Some choices take longer to make (each value's "extra days", set by staff on the Options page).
+  const extraDays = values.reduce((sum, v) => sum + v.extraDays, 0)
   const deadline = opts.eventDate
     ? checkDeadline(
         {
           today: istDate(new Date()),
           eventDate: opts.eventDate,
-          items: [{ garmentType: design.garmentType, embroideryLevel: embroideryLevelOf(design) }],
+          items: [{ garmentType: design.garmentType, embroideryLevel: embroideryLevelOf(design), extraDays }],
           courier: opts.courier ?? 'NONE',
           rush: opts.rush ?? false,
           activeLoad: await activeLoad(),
@@ -103,7 +107,7 @@ export async function quoteDesign(input: unknown, opts: QuoteDesignOptions = {})
         settings.shipping,
       )
     : undefined
-  return { ok: true, design, price, title: style.name, styleId: style.id, spec, ...(deadline ? { deadline } : {}) }
+  return { ok: true, design, price, title: style.name, styleId: style.id, spec, extraDays, ...(deadline ? { deadline } : {}) }
 }
 
 export type StudioValue = {

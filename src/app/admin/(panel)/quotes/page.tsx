@@ -6,6 +6,7 @@ import { answerQuoteAction, closeQuoteAction } from '@/actions/admin/quotes'
 import { ActionForm, SubmitButton } from '@/components/admin/ActionForm'
 import { Badge } from '@/components/ui/Badge'
 import { Card, CardBody } from '@/components/ui/Card'
+import { Checkbox } from '@/components/ui/Checkbox'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Input } from '@/components/ui/Input'
 import { Textarea } from '@/components/ui/Textarea'
@@ -97,10 +98,22 @@ export default async function AdminQuotesPage({ searchParams }: PageProps<'/admi
                   <summary className="cursor-pointer text-sm font-semibold text-emerald">{q.status === 'NEW' ? 'Answer' : 'Send a new price'}</summary>
                   <ActionForm action={answerQuoteAction.bind(null, q.id)} className="mt-3 max-w-xl">
                     <div className="grid gap-3 sm:grid-cols-2">
-                      <Input label="Price with GST (₹)" name="rupees" type="number" inputMode="numeric" min={1} step="1" defaultValue={q.price ? q.price / 100 : undefined} required />
-                      <Input label="Making days" name="makingDays" type="number" inputMode="numeric" min={1} max={365} step="1" defaultValue={q.makingDays ?? undefined} required />
+                      <Input label="Price with GST (₹)" name={`rupees-${q.id}`} type="number" inputMode="numeric" min={1} step="1" defaultValue={q.price ? q.price / 100 : undefined} required />
+                      <Input
+                        label="Making days"
+                        name={`makingDays-${q.id}`}
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={365}
+                        step="1"
+                        defaultValue={q.makingDays ?? undefined}
+                        hint="The ready date is worked out from these."
+                        required
+                      />
                     </div>
-                    <Textarea label="Note for the customer (optional)" name="staffNote" rows={2} maxLength={1000} defaultValue={q.staffNote ?? undefined} />
+                    <Checkbox name={`hasEmbroidery-${q.id}`} label="Has embroidery (adds the embroidery stage in the workshop)" defaultChecked={q.hasEmbroidery} />
+                    <Textarea label="Note for the customer (optional)" name={`staffNote-${q.id}`} rows={2} maxLength={1000} defaultValue={q.staffNote ?? undefined} />
                     <SubmitButton pendingLabel="Sending…">Send the quote</SubmitButton>
                   </ActionForm>
                 </details>

@@ -3,7 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Customer, StaffUser } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
 import { priceCart } from '@/lib/data/cart'
+import { placeOrder } from '@/lib/data/checkout'
 import { acceptQuote, answerQuote, declineQuote, expireQuotes, requestQuote } from '@/lib/data/quotes'
+import { addDays, diffDays, istDate } from '@/lib/dates'
 import { seed, STAFF_EMAILS } from '../../prisma/seed-data'
 
 let sales: StaffUser
@@ -90,6 +92,23 @@ describe('acceptQuote', () => {
     const id = await quoted()
     expect(await declineQuote(id, alice.id)).toEqual({ ok: true })
     expect(await acceptQuote(id, alice.id)).toEqual({ ok: false, code: 'NOT_QUOTED' })
+  })
+
+  it("orders with the quote's own making days and its embroidery stage", async () => {
+    const customer = await newCustomer()
+    const r = await requestQuote(customer.id, { description: 'Heavy zardozi like the photo', fileIds: [], garmentType: 'SHERWANI' })
+    if (!r.ok) throw new Error(r.code)
+    expect(await answerQuote(r.quoteId, { price: 6_000_000, makingDays: 45, staffNote: '', hasEmbroidery: true }, sales)).toEqual({ ok: true })
+    expect(await acceptQuote(r.quoteId, customer.id)).toMatchObject({ ok: true })
+
+    // A designed sherwani would be ready in 30 days; this one takes 45.
+    const soon = await placeOrder(customer.id, { fulfilment: 'PICKUP', rush: false, eventDate: addDays(istDate(new Date()), 30) })
+    expect(soon).toMatchObject({ ok: false, code: 'DEADLINE_NOT_POSSIBLE' })
+    const placed = await placeOrder(customer.id, { fulfilment: 'PICKUP', rush: false, eventDate: addDays(istDate(new Date()), 120) })
+    if (!placed.ok) throw new Error(placed.code)
+    const item = await db.orderItem.findFirstOrThrow({ where: { orderId: placed.orderId } })
+    expect(item.hasEmbroidery).toBe(true)
+    expect(diffDays(istDate(new Date()), item.dueDate!.toISOString().slice(0, 10))).toBeGreaterThanOrEqual(45)
   })
 
   it('puts the quote in the cart at exactly the quoted price', async () => {

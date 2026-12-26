@@ -3,7 +3,7 @@
 // Usage: npm run dev
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { ensureDatabase, isDbReachable, onStopSignal, PORT, startDb, stopDb } from './db.mjs'
+import { ensureDatabase, isDbReachable, onStopSignal, PORT, runPrisma, startDb, stopDb } from './db.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const nextCli = fileURLToPath(new URL('../node_modules/next/dist/bin/next', import.meta.url))
@@ -35,6 +35,10 @@ async function start() {
     console.log(`Database: running on localhost:${PORT}.`)
   }
   await ensureDatabase('sherwani')
+  if (stopping) return
+  // Code pulled from GitHub may bring new database changes (migrations): apply any that are
+  // missing. This only adds what's new; it never resets or empties the database.
+  await runPrisma(['migrate', 'deploy'], { databaseUrl: process.env.DATABASE_URL, quiet: true })
   if (stopping) return
 
   // Only this laptop can open the dev site; Next.js would otherwise listen on the whole network.

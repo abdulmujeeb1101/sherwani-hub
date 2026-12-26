@@ -8,12 +8,11 @@ import { priceCart, quoteOrdered, type PricedCartItem } from '@/lib/data/cart'
 import { activeLoad } from '@/lib/data/load'
 import { applyPayment, closeOtherLinks } from '@/lib/data/payments'
 import { addDays, isCalendarDate, istDate } from '@/lib/dates'
-import { checkDeadline, type DeadlineResult } from '@/lib/domain/deadline'
+import { checkDeadline, type DeadlineItem, type DeadlineResult } from '@/lib/domain/deadline'
 import { embroideryLevelOf } from '@/lib/domain/design'
 import { evaluateCoupon, type CouponRefusal, type Discount } from '@/lib/domain/discounts'
 import type { TaxContext } from '@/lib/domain/gst'
 import { computeOrderTotals, type OrderTotals } from '@/lib/domain/totals'
-import type { EmbroideryLevel, GarmentType } from '@/lib/domain/types'
 import { paymentProvider } from '@/lib/integrations/payments'
 import { UNPAID_ORDER_HOURS } from '@/lib/policies'
 import { getSettings } from '@/lib/settings'
@@ -73,9 +72,11 @@ export type PlaceOrderResult =
 const COURIER: Record<Fulfilment, 'NONE' | 'IN' | 'INTL'> = { PICKUP: 'NONE', COURIER_IN: 'IN', COURIER_INTL: 'INTL' }
 
 /** What a cart item means for the workshop's timing: its garment and embroidery. */
-function deadlineItem(item: PricedCartItem): { garmentType: GarmentType; embroideryLevel: EmbroideryLevel } | null {
+/** How the ready-date check sees an item: a quote's own making days, or the design's garment, embroidery and options. */
+function deadlineItem(item: PricedCartItem): DeadlineItem | null {
+  if (item.makingDays !== null) return { makingDays: item.makingDays }
   if (!item.garmentType) return null
-  return { garmentType: item.garmentType, embroideryLevel: item.design ? embroideryLevelOf(item.design) : 'NONE' }
+  return { garmentType: item.garmentType, embroideryLevel: item.design ? embroideryLevelOf(item.design) : 'NONE', extraDays: item.extraDays }
 }
 
 type Prepared = {
@@ -333,7 +334,7 @@ async function createOrder(tx: Tx, customerId: string, input: CheckoutInput, p: 
         lineTotal: price.total,
         stage: 'NEW',
         dueDate: ready ? new Date(`${ready}T00:00:00Z`) : null,
-        hasEmbroidery: item.design ? embroideryLevelOf(item.design) !== 'NONE' : false,
+        hasEmbroidery: item.hasEmbroidery,
       },
     })
     const taxed = totals.lines.slice(lineIndex, lineIndex + price.lines.length)

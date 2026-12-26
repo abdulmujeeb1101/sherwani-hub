@@ -10,6 +10,7 @@ import { keepShopMeasurements } from '@/lib/data/account'
 import { placeOrderFromItems, previewItems, type CheckoutErrorCode, type DirectItem } from '@/lib/data/checkout'
 import { quoteDesign } from '@/lib/data/studio'
 import type { DeadlineResult } from '@/lib/domain/deadline'
+import { embroideryLevelOf } from '@/lib/domain/design'
 import { validateMeasurements } from '@/lib/domain/measurements'
 import type { OrderTotals } from '@/lib/domain/totals'
 import { normalizePhone } from '@/lib/phone'
@@ -65,6 +66,9 @@ async function priceItems(draft: z.output<typeof Draft>): Promise<{ ok: true; it
       garmentType: quote.design.garmentType,
       styleId: quote.styleId,
       spec: quote.spec,
+      extraDays: quote.extraDays,
+      makingDays: null,
+      hasEmbroidery: embroideryLevelOf(quote.design) !== 'NONE',
       price: quote.price,
       problem: null,
       ...(i.measurements ? { measurements: i.measurements } : {}),

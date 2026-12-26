@@ -30,8 +30,11 @@ const Request = z
 
 const Answer = z.object({
   price: z.number().int().min(100).max(100_000_000),
+  /** Used as the order's making days in the ready-date check. */
   makingDays: z.number().int().min(1).max(365),
   staffNote: z.string().trim().max(1000),
+  /** The order then goes through the embroidery stage in the workshop. */
+  hasEmbroidery: z.boolean().default(false),
 })
 
 export type QuoteRequest = z.input<typeof Request>
@@ -78,11 +81,11 @@ export async function answerQuote(id: string, input: z.input<typeof Answer>, sta
     if (!quote) return { ok: false, code: 'NOT_FOUND' } as const
     const answered = await tx.quote.updateMany({
       where: { id, status: { in: ['NEW', 'QUOTED', 'EXPIRED'] } },
-      data: { status: 'QUOTED', price, makingDays: a.makingDays, staffNote: a.staffNote || null, validUntil },
+      data: { status: 'QUOTED', price, makingDays: a.makingDays, hasEmbroidery: a.hasEmbroidery, staffNote: a.staffNote || null, validUntil },
     })
     if (answered.count === 0) return { ok: false, code: 'NOT_QUOTED' } as const
     await tx.auditLog.create({
-      data: { staffId: staff.id, action: 'quote.answer', entity: 'Quote', entityId: id, before: { price: quote.price }, after: { price, makingDays: a.makingDays } },
+      data: { staffId: staff.id, action: 'quote.answer', entity: 'Quote', entityId: id, before: { price: quote.price }, after: { price, makingDays: a.makingDays, hasEmbroidery: a.hasEmbroidery } },
     })
     await enqueueMessage(
       {

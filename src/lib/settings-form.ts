@@ -19,7 +19,6 @@ export type FormField =
 const MONEY = new Set([
   'hours.homeVisitFee',
   'payments.minAdvance',
-  'shipping.local',
   'shipping.india',
   'shipping.international',
   'loyalty.pointValue',
@@ -45,10 +44,8 @@ const LABELS: Record<string, string> = {
   advancePercent: 'Advance (%)',
   minAdvance: 'Smallest advance',
   registered: 'GST registered',
-  splitSets: 'Tax top and bottom as separate pieces',
   exportZeroRated: 'Exports zero-rated (LUT)',
   classes: 'Tax classes',
-  local: 'Pickup or local delivery',
   india: 'Courier in India',
   international: 'Courier abroad',
   courierDays: 'Courier days',

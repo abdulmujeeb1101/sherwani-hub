@@ -4,6 +4,7 @@ import type { CartItem, ItemKind, Prisma } from '@/generated/prisma/client'
 import type { RenderSpec } from '@/components/garment/spec'
 import { db } from '@/lib/db'
 import { checkReferenceFiles, quoteDesign } from '@/lib/data/studio'
+import { embroideryLevelOf } from '@/lib/domain/design'
 import type { ItemPrice } from '@/lib/domain/pricing'
 import { GARMENT_LABELS, type DesignConfig, type GarmentType } from '@/lib/domain/types'
 import { roundToRupee } from '@/lib/money'
@@ -50,6 +51,12 @@ export type PricedCartItem = {
   garmentType: GarmentType | null
   styleId: string | null
   spec: RenderSpec | null
+  /** Making days the design's chosen options add. */
+  extraDays: number
+  /** A quote's own making days (they replace the garment's usual ones); null for designs. */
+  makingDays: number | null
+  /** Gets the embroidery stage in the workshop. */
+  hasEmbroidery: boolean
   /** Null when the item can't be ordered as it is; `problem` says why. */
   price: ItemPrice | null
   problem: string | null
@@ -196,6 +203,9 @@ async function priceCartItem(item: CartItem, customerId: string | null, rush: bo
     garmentType: null,
     styleId: null,
     spec: null,
+    extraDays: 0,
+    makingDays: null,
+    hasEmbroidery: false,
     price: null,
     problem: null,
   }
@@ -221,6 +231,8 @@ async function priceCartItem(item: CartItem, customerId: string | null, rush: bo
       garmentType: quote.design.garmentType,
       styleId: quote.styleId,
       spec: quote.spec,
+      extraDays: quote.extraDays,
+      hasEmbroidery: embroideryLevelOf(quote.design) !== 'NONE',
       price: quote.price,
     }
   }
@@ -237,6 +249,8 @@ async function priceCartItem(item: CartItem, customerId: string | null, rush: bo
       ...base,
       title: `Your quoted ${garment.toLowerCase()}`,
       garmentType: quote.garmentType,
+      makingDays: quote.makingDays,
+      hasEmbroidery: quote.hasEmbroidery,
       price: {
         lines: [{ kind: 'OUTFIT', label: garment, amount, taxClass: 'APPAREL' }],
         total: amount,

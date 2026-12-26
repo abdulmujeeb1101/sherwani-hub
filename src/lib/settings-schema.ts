@@ -101,8 +101,9 @@ export const SettingsSchema = z.object({
   gst: z
     .object({
       registered: z.boolean().default(true),
-      /** Tax an outfit's top and bottom as separate pieces (the shop's CA decides). */
-      splitSets: z.boolean().default(false),
+      // Each outfit is taxed as one piece. Splitting a set into top and bottom pieces (design
+      // §5.6, a CA's choice) comes in round 2 with its shares per garment; until then there is no
+      // switch for it, so nobody turns on a setting that does nothing.
       /** Treat orders shipped abroad as zero-rated exports under an LUT. */
       exportZeroRated: z.boolean().default(false),
       classes: z
@@ -120,7 +121,7 @@ export const SettingsSchema = z.object({
 
   shipping: z
     .object({
-      local: int().default(0),
+      // Orders are collected from the shop (free) or sent by courier; there is no local delivery.
       india: int().default(25000),
       international: int().default(250000),
       courierDays: z

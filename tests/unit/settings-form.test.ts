@@ -43,6 +43,12 @@ describe('settings form', () => {
     expect(week?.kind === 'group' && week.fields.filter((f) => f.kind === 'day')).toHaveLength(7)
   })
 
+  it("offers no setting that round 1 doesn't use (split sets for GST, a local delivery fee)", () => {
+    const labels = (fields: FormField[]): string[] => fields.flatMap((f) => (f.kind === 'group' ? labels(f.fields) : [f.label]))
+    expect(labels(settingsFields('gst', defaults.gst))).not.toContain('Tax top and bottom as separate pieces')
+    expect(labels(settingsFields('shipping', defaults.shipping)).join(' ')).not.toMatch(/local delivery/i)
+  })
+
   it('reads a closed day and a changed fee', () => {
     const entries = submit(settingsFields('hours', defaults.hours)).map(([k, v]): [string, string] =>
       k.endsWith('homeVisitFee') ? [k, '750'] : [k, v],

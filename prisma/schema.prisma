@@ -899,6 +899,8 @@ model Quote {
   status      QuoteStatus  @default(NEW)
   price       Int?
   makingDays  Int?
+  /// Set by staff when answering: the order then goes through the embroidery stage.
+  hasEmbroidery Boolean    @default(false)
   staffNote   String?
   validUntil  DateTime?
   createdAt   DateTime     @default(now())

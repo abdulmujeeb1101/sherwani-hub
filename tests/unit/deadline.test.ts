@@ -34,6 +34,20 @@ describe('checkDeadline', () => {
     expect(checkDeadline({ ...base, items: kurta, rush: true }, deadline, shipping).makingDays).toBe(14)
   })
 
+  it('adds the extra days of the chosen options (e.g. an add-on that takes longer)', () => {
+    const items = [{ garmentType: 'SHERWANI' as const, embroideryLevel: 'HEAVY' as const, extraDays: 3 }]
+    // 18 + 7 + 3 = 28
+    expect(checkDeadline({ ...base, items }, deadline, shipping).makingDays).toBe(28)
+  })
+
+  it("uses a quote's own making days as they are, rush or not, and the slowest item sets the pace", () => {
+    const items = [{ makingDays: 40 }, ...heavySherwani]
+    expect(checkDeadline({ ...base, items }, deadline, shipping).makingDays).toBe(40)
+    // Rush shortens the designed sherwani (25 → 18), never the quoted outfit.
+    expect(checkDeadline({ ...base, items, rush: true }, deadline, shipping).makingDays).toBe(40)
+    expect(checkDeadline({ ...base, items: [{ makingDays: 10 }, ...heavySherwani], rush: true }, deadline, shipping).makingDays).toBe(18)
+  })
+
   it('is not possible when the event is too soon', () => {
     expect(checkDeadline({ ...base, eventDate: '2026-12-20' }, deadline, shipping).status).toBe('NOT_POSSIBLE')
   })
