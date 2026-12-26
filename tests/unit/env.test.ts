@@ -26,6 +26,12 @@ describe('assertEnv', () => {
     expect(assertEnv(prod()).PAYMENTS_PROVIDER).toBe('razorpay')
   })
 
+  it('takes the number of proxies in front of the site as a small whole number', () => {
+    expect(assertEnv(prod({ TRUSTED_PROXY_HOPS: '2' })).TRUSTED_PROXY_HOPS).toBe('2')
+    expect(() => assertEnv(prod({ TRUSTED_PROXY_HOPS: 'nginx' }))).toThrow(/TRUSTED_PROXY_HOPS/)
+    expect(() => assertEnv(prod({ TRUSTED_PROXY_HOPS: '0' }))).toThrow(/TRUSTED_PROXY_HOPS/)
+  })
+
   it('refuses test payments or test SMS in production', () => {
     expect(() => assertEnv(prod({ PAYMENTS_PROVIDER: 'test' }))).toThrow(/PAYMENTS_PROVIDER/)
     expect(() => assertEnv(prod({ SMS_PROVIDER: 'test' }))).toThrow(/SMS_PROVIDER/)

@@ -13,8 +13,13 @@ export async function POST(request: NextRequest) {
   if (!(await hit(`upload:${who}`, 30, 3600))) {
     return Response.json({ error: 'Too many uploads. Please try again in an hour.' }, { status: 429 })
   }
-  const length = Number(request.headers.get('content-length') ?? 0)
-  if (length > MAX_UPLOAD_BYTES + 64 * 1024) {
+  // The whole form is read into memory below, so its size must be known (and small) first. Browsers
+  // always say it; a request that doesn't (sent in chunks) could be any size.
+  const declared = request.headers.get('content-length')
+  if (declared === null || !/^\d{1,12}$/.test(declared.trim())) {
+    return Response.json({ error: 'The upload did not say how big it is. Please try again.', code: 'LENGTH_REQUIRED' }, { status: 411 })
+  }
+  if (Number(declared) > MAX_UPLOAD_BYTES + 64 * 1024) {
     return Response.json({ error: 'Files can be up to 10 MB.', code: 'TOO_LARGE' }, { status: 413 })
   }
 

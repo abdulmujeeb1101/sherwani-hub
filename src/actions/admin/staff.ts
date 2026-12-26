@@ -1,8 +1,10 @@
 'use server'
 // Staff accounts (owner) and each person's own password and 2-step codes.
 import { revalidatePath } from 'next/cache'
+import { cookies } from 'next/headers'
+import { redirect } from 'next/navigation'
 import type { ActionState } from '@/actions/admin/orders'
-import { requireStaff } from '@/lib/auth/session'
+import { requireStaff, requireStaffForTwoStepSetup, SESSION_COOKIE } from '@/lib/auth/session'
 import {
   changeOwnPassword,
   confirmTotp,
@@ -24,6 +26,7 @@ const MESSAGES: Record<StaffErrorCode, string> = {
   LAST_OWNER: 'The shop needs at least one active owner.',
   WRONG_CODE: "That code isn't right. Check the time on your phone and try the newest code.",
   WRONG_PASSWORD: 'Your current password is not right.',
+  TWO_STEP_REQUIRED: 'Owners must keep 2-step sign-in on. To move it to a new phone, ask another owner to switch it off for you.',
 }
 
 const done = (ok: string): ActionState => {
@@ -68,15 +71,19 @@ export async function changePasswordAction(_prev: ActionState, form: FormData): 
   const staff = await requireStaff()
   const next = String(form.get('next') ?? '')
   if (next !== String(form.get('repeat') ?? '')) return { error: 'The two new passwords are different.' }
-  const r = await changeOwnPassword(staff, String(form.get('current') ?? ''), next)
+  const keepToken = (await cookies()).get(SESSION_COOKIE.STAFF)?.value
+  const r = await changeOwnPassword(staff, String(form.get('current') ?? ''), next, { keepToken })
   if (!r.ok) return { error: r.code === 'BAD_INPUT' ? 'Use at least 10 characters.' : MESSAGES[r.code] }
-  return done('Password changed.')
+  return done('Password changed. You are signed out everywhere else.')
 }
 
+/** Switches 2-step sign-in on. Also used by /admin/two-step, which then goes on to the dashboard. */
 export async function confirmTotpAction(_prev: ActionState, form: FormData): Promise<ActionState> {
-  const staff = await requireStaff()
+  const staff = await requireStaffForTwoStepSetup()
   const r = await confirmTotp(staff, String(form.get('secret') ?? ''), String(form.get('code') ?? ''))
-  return r.ok ? done('2-step sign-in is on. You will be asked for a code each time you sign in.') : { error: MESSAGES[r.code] }
+  if (!r.ok) return { error: MESSAGES[r.code] }
+  if (form.get('then') === 'dashboard') redirect('/admin')
+  return done('2-step sign-in is on. You will be asked for a code each time you sign in.')
 }
 
 export async function disableTotpAction(_prev: ActionState, form: FormData): Promise<ActionState> {

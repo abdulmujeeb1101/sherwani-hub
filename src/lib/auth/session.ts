@@ -5,6 +5,7 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import type { SessionKind, StaffRole } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
+import { needsTwoStepSetup } from '@/lib/auth/permissions'
 
 export const SESSION_COOKIE: Record<SessionKind, string> = { CUSTOMER: 'sh_session', STAFF: 'sh_admin' }
 const TTL_MS: Record<SessionKind, number> = { CUSTOMER: 30 * 24 * 60 * 60_000, STAFF: 12 * 60 * 60_000 }
@@ -82,12 +83,23 @@ export const getStaff = cache(async () => {
   return token ? ((await findSession('STAFF', token))?.staff ?? null) : null
 })
 
-/** The signed-in staff member with one of `roles` (any role when none given); otherwise redirects. */
+/**
+ * The signed-in staff member with one of `roles` (any role when none given); otherwise redirects.
+ * An owner who still has to switch on 2-step sign-in (production) is sent to do that first.
+ */
 export async function requireStaff(...roles: StaffRole[]) {
   const staff = await getStaff()
   if (!staff) redirect('/admin/login')
+  if (needsTwoStepSetup(staff)) redirect('/admin/two-step')
   if (roles.length && !roles.includes(staff.role)) {
     redirect(staff.role === 'TAILOR' ? '/admin/production' : '/admin')
   }
+  return staff
+}
+
+/** Any signed-in staff member, even before 2-step sign-in is set up: only for setting it up. */
+export async function requireStaffForTwoStepSetup() {
+  const staff = await getStaff()
+  if (!staff) redirect('/admin/login')
   return staff
 }

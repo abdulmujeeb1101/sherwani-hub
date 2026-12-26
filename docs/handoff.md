@@ -1,4 +1,4 @@
-# Sherwani Hub — handoff (updated 2026-12-19)
+# Sherwani Hub — handoff (updated 2026-12-26)
 
 Start here next time. Say to Claude: **"Continue Sherwani Hub from docs/handoff.md"**.
 
@@ -6,10 +6,20 @@ Start here next time. Say to Claude: **"Continue Sherwani Hub from docs/handoff.
 
 - **Round 1 (core) is in progress: 29 of 31 tasks done.** Scope: `docs/plan.md`, section "Round 1 (core) scope".
 - **Mode:** Claude builds the tasks itself (no helper per task), tests first, one full review at the end.
-- **Where:** the Linux server, `/home/toudev/abdul_workspace/sherwani-hub`, in git (branch `main`, pushed to the user's private GitHub).
-- **How the user works:** from the phone (Claude Remote Control). Keep going task after task (commit each) until the user says stop (2026-12-19).
-- **Running:** nothing. No dev server and no database.
-- **Next:** finish the review fixes (list in `.sdd/progress.md`, "STILL TO DO from the review"), then Task 33's run (needs the test browser) and the final checks. Paused by the user on 2026-12-19 to push to GitHub.
+- **Where (since 2026-12-26):** the laptop copy `C:\Users\abdul.mohd\Desktop\sherwani-hub-github`, a clone of the
+  user's GitHub repo (branch `main`). Commits made here are **not pushed yet** (the laptop has no GitHub write key;
+  pushing needs the user's sign-in). The server copy (`/home/toudev/abdul_workspace/sherwani-hub`) is behind and
+  must not be changed meanwhile.
+- **How the user works:** from the laptop (VS Code). Keep going task after task (commit each) until the user says stop.
+- **Review fixes done:** part 1 (money services, 2026-12-19), part 2 (money screens: refunds on the order page and
+  dashboard, dispatch override, whole-rupee counter payments, 48-hour Terms line), part 3 (security and privacy:
+  visitor address from the trusted proxy hop, SMS caps, safe sign-in redirects, owner 2-step required in
+  production, account deletion scrubs messages/codes/order phone, uploads need a size, tailors' appointment view,
+  password change signs out other sessions).
+- **Next:** the rest of "STILL TO DO from the review" in `.sdd/progress.md` (round-1 gaps: blocked dates, tailor
+  assignment and trial date, unused settings, SMS fallback template, WhatsApp appointment parameters, quotes,
+  stage videos, search links, reminders, sample removal, shop measurements), then Task 33's run (the test browser
+  is already on the laptop) and the final checks, including a production-build check of the owner 2-step page.
 
 ### Done and verified
 
@@ -88,9 +98,13 @@ staff owner@/sales@/tailor@sherwanihub.local with the passwords in `.env` (DEMO_
 
 ## GitHub
 
-- Pushed to the user's **private** repository `git@github.com:abdulmujeeb1101/sherwani-hub.git` (remote `origin`, branch `main`) on 2026-12-19.
-- Pushing uses a deploy key with write access for this one repository: private part `.cache/github/deploy_key` (git-ignored), set in git's `core.sshCommand`. The server account's own GitHub key and token are not the user's and are not used.
-- After each task: commit, then `git push` (never force-push).
+- Pushed to the user's repository `abdulmujeeb1101/sherwani-hub` (remote `origin`, branch `main`) on 2026-12-19,
+  from the server. The user made it public on 2026-12-24 (Claude suggested making it private again).
+- On the server, pushing uses a deploy key with write access for this one repository: private part
+  `.cache/github/deploy_key` (git-ignored there), set in git's `core.sshCommand`.
+- On the laptop (since 2026-12-26) the remote is `https://github.com/abdulmujeeb1101/sherwani-hub`; commits are
+  made locally (author "Sherwani Hub dev <dev@sherwanihub.local>", like every earlier commit) and pushed only when
+  the user says so (it needs their GitHub sign-in on this laptop). Never force-push.
 
 ## Open questions for the user
 

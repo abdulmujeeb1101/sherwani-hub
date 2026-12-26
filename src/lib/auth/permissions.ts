@@ -39,3 +39,14 @@ const BY_ROLE: Record<StaffRole, ReadonlySet<Permission>> = {
 export function can(role: StaffRole, permission: Permission): boolean {
   return BY_ROLE[role].has(permission)
 }
+
+/**
+ * Owners must use 2-step sign-in in production (design §9). True while an owner still has to set
+ * it up: until then every staff page sends them to /admin/two-step.
+ */
+export function needsTwoStepSetup(
+  staff: { role: StaffRole; totpSecret: string | null },
+  nodeEnv: string | undefined = process.env.NODE_ENV,
+): boolean {
+  return nodeEnv === 'production' && staff.role === 'OWNER' && !staff.totpSecret
+}

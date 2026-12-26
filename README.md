@@ -86,7 +86,9 @@ shows which services are live.
 5. **Real services:** fill in the keys (table above). Make one payment with Razorpay's test keys
    before using live keys.
 6. **Staff:** change the demo staff passwords (or remove those accounts and add your own) and
-   switch on 2-step sign-in for every owner (Admin → My account).
+   switch on 2-step sign-in for every owner (Admin → My account). In production an owner without
+   it is sent to set it up before anything else, and can't switch it off; if an owner loses their
+   phone, another owner resets it under Staff.
 7. **Secrets:** on the server run `npm run setup` to make a new `.env`, or copy yours and replace
    `SESSION_SECRET`, `OTP_PEPPER` and `CRON_SECRET` with new 64-character values. Set `APP_URL` to
    your `https://` address. Never set `ALLOW_TEST_PROVIDERS` there.
@@ -97,6 +99,9 @@ shows which services are live.
    put its address in `DATABASE_URL`). Instead of `npm run worker` you can have a scheduler call
    `POST /api/cron` every minute with the header `Authorization: Bearer <CRON_SECRET>`.
    Serverless hosting such as Vercel needs cloud photo storage first (not built yet).
+   Set `TRUSTED_PROXY_HOPS` to the number of proxies in front of the site that add the visitor's
+   address to `X-Forwarded-For` (1 for nginx or Caddy alone, the default; 2 with a CDN in front),
+   so the limits on sign-in codes and forms count real visitors.
 9. **Backups:** back up the database every day and the `storage/` folder (customer photos,
    invoices). Test a restore once.
 

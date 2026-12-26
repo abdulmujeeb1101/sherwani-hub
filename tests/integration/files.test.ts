@@ -87,12 +87,15 @@ describe('routes', () => {
     const { token } = await createSessionRecord('CUSTOMER', customer.id)
     return { customer, cookie: `sh_session=${token}` }
   }
-  function uploadRequest(cookie: string | null, body: FormData) {
-    return new NextRequest('http://localhost/api/upload', {
-      method: 'POST',
-      body,
-      headers: cookie ? { cookie } : {},
-    })
+  /** Like a browser: the form is encoded first, so the request says how long it is. */
+  async function uploadRequest(cookie: string | null, body: FormData, opts: { length?: string | null } = {}) {
+    const encoded = new Response(body)
+    const bytes = new Uint8Array(await encoded.arrayBuffer())
+    const headers: Record<string, string> = { 'content-type': encoded.headers.get('content-type')! }
+    const length = opts.length === undefined ? String(bytes.byteLength) : opts.length
+    if (length !== null) headers['content-length'] = length
+    if (cookie) headers.cookie = cookie
+    return new NextRequest('http://localhost/api/upload', { method: 'POST', body: bytes, headers })
   }
   const formWith = async (fields: Record<string, string> = {}) => {
     const fd = new FormData()
@@ -102,12 +105,19 @@ describe('routes', () => {
   }
 
   it('POST /api/upload needs a signed-in customer or staff member', async () => {
-    expect((await upload(uploadRequest(null, await formWith()))).status).toBe(401)
+    expect((await upload(await uploadRequest(null, await formWith()))).status).toBe(401)
+  })
+
+  it('POST /api/upload refuses a body that does not say its size, or says it is too big, before reading it', async () => {
+    const { cookie } = await signedIn()
+    expect((await upload(await uploadRequest(cookie, await formWith(), { length: null }))).status).toBe(411)
+    expect((await upload(await uploadRequest(cookie, await formWith(), { length: 'lots' }))).status).toBe(411)
+    expect((await upload(await uploadRequest(cookie, await formWith(), { length: String(20 * 1024 * 1024) }))).status).toBe(413)
   })
 
   it('POST /api/upload stores a customer photo as private and returns where to get it', async () => {
     const { customer, cookie } = await signedIn()
-    const res = await upload(uploadRequest(cookie, await formWith({ visibility: 'PUBLIC' })))
+    const res = await upload(await uploadRequest(cookie, await formWith({ visibility: 'PUBLIC' })))
     expect(res.status).toBe(200)
     const body = (await res.json()) as { id: string; url: string }
     expect(body.url).toBe(`/api/files/${body.id}`)

@@ -353,16 +353,31 @@ export type DeleteAccountResult = { ok: true } | { ok: false; reason: 'ACTIVE_OR
 
 /**
  * "Delete my account": removes or anonymises personal data. Orders, their lines and invoices stay,
- * because the law requires them; the phone number is freed so it can sign up again.
+ * because the law requires them (without the phone in the order's delivery address); the phone
+ * number is freed so it can sign up again. Messages to the customer keep only that they were sent.
  */
 export async function deleteMyAccount(customerId: string): Promise<DeleteAccountResult> {
   if ((await db.order.count({ where: { customerId, status: { in: [...ACTIVE_ORDER_STATUSES] } } })) > 0) {
     return { ok: false, reason: 'ACTIVE_ORDERS' }
   }
+  const me = await db.customer.findUnique({ where: { id: customerId }, select: { phone: true, email: true } })
   // Photos the customer uploaded (staff uploads, such as stage photos, are the shop's records).
   const photos = await db.file.findMany({ where: { customerId, staffId: null }, select: { id: true, visibility: true, key: true } })
 
   await db.$transaction(async (tx) => {
+    // Messages to them, found by customer or by number/email (sign-in codes carry only the number).
+    // Ones still waiting are not sent any more.
+    const contacts = [me?.phone, me?.email].filter((c): c is string => Boolean(c))
+    const theirs = { OR: [{ customerId }, { to: { in: contacts } }] }
+    await tx.notification.updateMany({ where: { ...theirs, status: 'PENDING' }, data: { status: 'SKIPPED', error: 'Account deleted' } })
+    await tx.notification.updateMany({ where: theirs, data: { to: 'deleted', body: '', vars: {} } })
+    if (me) await tx.otpCode.deleteMany({ where: { phone: me.phone } })
+    for (const order of await tx.order.findMany({ where: { customerId }, select: { id: true, address: true } })) {
+      if (!order.address || typeof order.address !== 'object' || Array.isArray(order.address) || !('phone' in order.address)) continue
+      const withoutPhone: Record<string, unknown> = { ...order.address }
+      delete withoutPhone.phone
+      await tx.order.update({ where: { id: order.id }, data: { address: withoutPhone as Prisma.InputJsonObject } })
+    }
     await tx.session.deleteMany({ where: { customerId } })
     await tx.measurementProfile.deleteMany({ where: { customerId } })
     await tx.savedDesign.deleteMany({ where: { customerId } })

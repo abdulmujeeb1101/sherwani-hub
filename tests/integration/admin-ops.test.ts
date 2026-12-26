@@ -1,13 +1,14 @@
 import { randomInt } from 'node:crypto'
 import { TOTP } from 'otpauth'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { StaffUser } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
+import { createSessionRecord, findSession } from '@/lib/auth/session'
 import { verifyStaffLogin } from '@/lib/auth/staff'
 import { saveCustomerNotes } from '@/lib/data/admin-customers'
 import { retryNotification } from '@/lib/data/admin-messages'
 import { saveSettingsSection } from '@/lib/data/admin-settings'
-import { confirmTotp, createStaff, setStaffActive, setStaffRole, startTotpSetup } from '@/lib/data/admin-staff'
+import { changeOwnPassword, confirmTotp, createStaff, disableOwnTotp, setStaffActive, setStaffRole, startTotpSetup } from '@/lib/data/admin-staff'
 import { dashboard } from '@/lib/data/dashboard'
 import { addDays, istDate } from '@/lib/dates'
 import { seed, STAFF_EMAILS } from '../../prisma/seed-data'
@@ -96,6 +97,33 @@ describe('staff accounts', () => {
     const code = new TOTP({ secret: setup.secret }).generate()
     expect(await confirmTotp(staff, setup.secret, code)).toEqual({ ok: true })
     expect((await verifyStaffLogin(staff.email, r.password, undefined)).ok).toBe(false)
+  })
+
+  it('an owner in production cannot switch their 2-step sign-in off', async () => {
+    const r = await createStaff(owner, { name: 'Second owner', email: email(), role: 'OWNER' })
+    if (!r.ok) throw new Error(r.code)
+    const staff = await db.staffUser.findUniqueOrThrow({ where: { id: r.id } })
+    const { secret } = await startTotpSetup(staff)
+    await confirmTotp(staff, secret, new TOTP({ secret }).generate())
+    const me = await db.staffUser.findUniqueOrThrow({ where: { id: r.id } })
+    vi.stubEnv('NODE_ENV', 'production')
+    try {
+      expect(await disableOwnTotp(me, new TOTP({ secret }).generate())).toEqual({ ok: false, code: 'TWO_STEP_REQUIRED' })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    expect((await db.staffUser.findUniqueOrThrow({ where: { id: r.id } })).totpSecret).toBe(secret)
+  })
+
+  it('changing your password signs you out everywhere else', async () => {
+    const r = await createStaff(owner, { name: 'Moves around', email: email(), role: 'SALES' })
+    if (!r.ok) throw new Error(r.code)
+    const staff = await db.staffUser.findUniqueOrThrow({ where: { id: r.id } })
+    const here = await createSessionRecord('STAFF', staff.id)
+    const phone = await createSessionRecord('STAFF', staff.id)
+    expect(await changeOwnPassword(staff, r.password, 'a much longer password', { keepToken: here.token })).toEqual({ ok: true })
+    expect(await findSession('STAFF', here.token)).not.toBeNull()
+    expect(await findSession('STAFF', phone.token)).toBeNull()
   })
 })
 

@@ -7,9 +7,20 @@ import QRCode from 'qrcode'
 import { z } from 'zod'
 import type { Prisma, StaffRole, StaffUser } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
+import { needsTwoStepSetup } from '@/lib/auth/permissions'
+import { hashToken } from '@/lib/auth/session'
 import { hashPassword } from '@/lib/auth/staff'
 
-export type StaffErrorCode = 'FORBIDDEN' | 'BAD_INPUT' | 'EMAIL_TAKEN' | 'NOT_FOUND' | 'SELF' | 'LAST_OWNER' | 'WRONG_CODE' | 'WRONG_PASSWORD'
+export type StaffErrorCode =
+  | 'FORBIDDEN'
+  | 'BAD_INPUT'
+  | 'EMAIL_TAKEN'
+  | 'NOT_FOUND'
+  | 'SELF'
+  | 'LAST_OWNER'
+  | 'WRONG_CODE'
+  | 'WRONG_PASSWORD'
+  | 'TWO_STEP_REQUIRED'
 type Failure = { ok: false; code: StaffErrorCode }
 
 const NewStaff = z.object({
@@ -106,13 +117,24 @@ export async function resetStaffTotp(owner: StaffUser, id: string): Promise<{ ok
   })
 }
 
-export async function changeOwnPassword(staff: StaffUser, current: string, next: string): Promise<{ ok: true } | Failure> {
+/**
+ * Changes one's own password and signs out every other session of that person (a password may be
+ * changed because it leaked), keeping only the one making the change (`keepToken`, its cookie).
+ */
+export async function changeOwnPassword(
+  staff: StaffUser,
+  current: string,
+  next: string,
+  opts: { keepToken?: string } = {},
+): Promise<{ ok: true } | Failure> {
   if (next.length < 10 || next.length > 200) return { ok: false, code: 'BAD_INPUT' }
   const me = await db.staffUser.findUnique({ where: { id: staff.id } })
   if (!me || !(await bcrypt.compare(current, me.passwordHash))) return { ok: false, code: 'WRONG_PASSWORD' }
   const passwordHash = await hashPassword(next)
+  const keep = opts.keepToken ? hashToken(opts.keepToken) : null
   await db.$transaction(async (tx) => {
     await tx.staffUser.update({ where: { id: staff.id }, data: { passwordHash } })
+    await tx.session.deleteMany({ where: { staffId: staff.id, ...(keep ? { NOT: { tokenHash: keep } } : {}) } })
     await audit(tx, staff, 'staff.password_change', staff.id, {})
   })
   return { ok: true }
@@ -143,6 +165,7 @@ export async function confirmTotp(staff: StaffUser, secret: string, code: string
 export async function disableOwnTotp(staff: StaffUser, code: string): Promise<{ ok: true } | Failure> {
   const me = await db.staffUser.findUnique({ where: { id: staff.id } })
   if (!me?.totpSecret) return { ok: true }
+  if (needsTwoStepSetup({ role: me.role, totpSecret: null })) return { ok: false, code: 'TWO_STEP_REQUIRED' }
   if (new TOTP({ secret: me.totpSecret }).validate({ token: code.trim(), window: 1 }) === null) return { ok: false, code: 'WRONG_CODE' }
   await db.$transaction(async (tx) => {
     await tx.staffUser.update({ where: { id: staff.id }, data: { totpSecret: null } })

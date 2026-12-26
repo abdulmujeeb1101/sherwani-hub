@@ -159,6 +159,34 @@ describe('deleteMyAccount', () => {
     expect(fresh.id).not.toBe(customer.id)
   })
 
+  it('also clears messages and sign-in codes for their number, and the phone kept on old orders', async () => {
+    const customer = await newCustomer()
+    const order = await newOrder(customer.id, 'COMPLETED', ['DELIVERED'])
+    await db.order.update({
+      where: { id: order.id },
+      data: { address: { name: 'Ravi', phone: customer.phone, line1: '1 Road', city: 'Pune', state: 'Maharashtra', postalCode: '411001', country: 'IN' } },
+    })
+    // A sign-in code goes by phone only (no customer id); an order update carries both.
+    await db.notification.create({ data: { channel: 'SMS', to: customer.phone, template: 'OTP', vars: { code: '123456' }, body: 'Your code is 123456' } })
+    const update = await db.notification.create({
+      data: { channel: 'WHATSAPP', to: customer.phone, template: 'DELIVERED', vars: { number: order.number }, body: 'Ravi, your order is delivered', customerId: customer.id },
+    })
+    const queued = await db.notification.create({
+      data: { channel: 'WHATSAPP', to: customer.phone, template: 'BALANCE_LINK', vars: { number: order.number }, body: 'Pay here', customerId: customer.id, status: 'PENDING' },
+    })
+    await db.otpCode.create({ data: { phone: customer.phone, purpose: 'LOGIN', codeHash: 'x', expiresAt: new Date(Date.now() + 60_000) } })
+
+    expect(await deleteMyAccount(customer.id)).toEqual({ ok: true })
+
+    expect(await db.otpCode.count({ where: { phone: customer.phone } })).toBe(0)
+    expect(await db.notification.count({ where: { to: customer.phone } })).toBe(0)
+    expect(await db.notification.findUniqueOrThrow({ where: { id: update.id } })).toMatchObject({ to: 'deleted', body: '', vars: {} })
+    expect(await db.notification.findUniqueOrThrow({ where: { id: queued.id } })).toMatchObject({ status: 'SKIPPED' })
+    const kept = await db.order.findUniqueOrThrow({ where: { id: order.id } })
+    expect(kept.address).toMatchObject({ city: 'Pune', postalCode: '411001' })
+    expect(JSON.stringify(kept.address)).not.toContain(customer.phone)
+  })
+
   it('waits while an order is being made', async () => {
     const customer = await newCustomer()
     await newOrder(customer.id, 'IN_PRODUCTION', ['STITCHING'])

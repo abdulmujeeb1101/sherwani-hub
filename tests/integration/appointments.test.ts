@@ -8,6 +8,7 @@ import {
   rescheduleAppointment,
   sendAppointmentReminders,
   setAppointmentStatus,
+  staffAppointments,
 } from '@/lib/data/appointments'
 import { addDays, istDate } from '@/lib/dates'
 import { getSettings } from '@/lib/settings'
@@ -131,5 +132,29 @@ describe('sendAppointmentReminders', () => {
     await sendAppointmentReminders()
     expect(await db.notification.count({ where: { to: soon.phone, template: 'APPOINTMENT_REMINDER' } })).toBe(1)
     expect(await db.notification.count({ where: { to: later.phone, template: 'APPOINTMENT_REMINDER' } })).toBe(0)
+  })
+})
+
+describe('staffAppointments', () => {
+  it("shows a tailor only the customer's first name: no phone, address, fee, notes or call link", async () => {
+    const date = addDays(istDate(new Date()), 40)
+    const startsAt = new Date(`${date}T06:30:00Z`)
+    const visit = await db.appointment.create({
+      data: {
+        name: 'Arjun Mehta',
+        phone: newPhone(),
+        type: 'VIDEO',
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 30 * 60_000),
+        videoUrl: 'https://meet.jit.si/sherwani-test-room',
+        address: { line1: '12 Lake Road', city: 'Hyderabad' },
+        fee: 50000,
+        notes: 'Prefers a deep maroon',
+      },
+    })
+    const forTailor = (await staffAppointments(date, 1, tailor.role)).find((a) => a.id === visit.id)
+    expect(forTailor).toMatchObject({ name: 'Arjun', phone: null, address: null, fee: 0, notes: null, videoUrl: null })
+    const forSales = (await staffAppointments(date, 1, sales.role)).find((a) => a.id === visit.id)
+    expect(forSales).toMatchObject({ name: 'Arjun Mehta', phone: visit.phone, notes: 'Prefers a deep maroon', videoUrl: visit.videoUrl })
   })
 })

@@ -10,7 +10,11 @@ import { getSettings } from '@/lib/settings'
 const CODE_TTL_MS = 10 * 60_000
 const MAX_ATTEMPTS = 5
 const PER_PHONE = 3 // codes per 10 minutes
+const PER_PHONE_DAY = 10 // codes per 24 hours, for any purpose
 const PER_IP = 10 // codes per hour
+// Every code is a paid SMS. A ceiling for the whole shop limits the bill if someone sends codes to
+// many numbers from many addresses ("SMS pumping"); real customers need a few dozen an hour at most.
+const SHOP_PER_HOUR = 300
 
 function hashCode(phone: string, purpose: OtpPurpose, code: string): string {
   const pepper = process.env.OTP_PEPPER
@@ -26,11 +30,16 @@ export async function sendOtp(
   const phone = normalizePhone(rawPhone)
   if (!phone) return { ok: false, reason: 'INVALID_PHONE' }
 
-  const recent = await db.otpCode.count({
-    where: { phone, purpose, createdAt: { gt: new Date(Date.now() - 10 * 60_000) } },
-  })
-  if (recent >= PER_PHONE) return { ok: false, reason: 'RATE_LIMITED' }
+  const [recent, today] = await Promise.all([
+    db.otpCode.count({ where: { phone, purpose, createdAt: { gt: new Date(Date.now() - 10 * 60_000) } } }),
+    db.otpCode.count({ where: { phone, createdAt: { gt: new Date(Date.now() - 24 * 3600_000) } } }),
+  ])
+  if (recent >= PER_PHONE || today >= PER_PHONE_DAY) return { ok: false, reason: 'RATE_LIMITED' }
   if (!(await hit(`otp:ip:${ip}`, PER_IP, 3600))) return { ok: false, reason: 'RATE_LIMITED' }
+  if (!(await hit('otp:all', SHOP_PER_HOUR, 3600))) {
+    console.error(`Sign-in codes stopped: more than ${SHOP_PER_HOUR} were asked for this hour. Check for abuse.`)
+    return { ok: false, reason: 'RATE_LIMITED' }
+  }
 
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
   await db.$transaction([

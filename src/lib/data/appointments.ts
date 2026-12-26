@@ -2,7 +2,7 @@
 // shop's weekly hours. A slot holds `perSlot` bookings; parallel bookings for the last place are
 // serialised with a per-slot advisory lock, so only one of them gets it (Review Focus 5).
 import { z } from 'zod'
-import type { Appointment, AppointmentStatus, Prisma, StaffUser } from '@/generated/prisma/client'
+import type { Appointment, AppointmentStatus, Prisma, StaffRole, StaffUser } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
 import { can } from '@/lib/auth/permissions'
 import { APPOINTMENT_NOUNS, formatWhen } from '@/lib/appointment-labels'
@@ -217,13 +217,21 @@ export async function myAppointments(customerId: string, now = new Date()) {
   })
 }
 
-/** The staff list for `days` days from `date`, in time order. */
-export async function staffAppointments(date: string, days: number) {
-  return db.appointment.findMany({
+export type StaffAppointment = Omit<Appointment, 'phone'> & { phone: string | null; order: { id: string; number: string } | null }
+
+/**
+ * The staff list for `days` days from `date`, in time order. Staff who may not see customers
+ * (tailors, who plan trials from it) get the first name and the order number only: no phone,
+ * address, fee, notes or video-call link (design §5.12).
+ */
+export async function staffAppointments(date: string, days: number, role: StaffRole): Promise<StaffAppointment[]> {
+  const rows = await db.appointment.findMany({
     where: { startsAt: { gte: istStartOfDay(date), lt: istStartOfDay(addDays(date, days)) } },
     orderBy: [{ startsAt: 'asc' }, { createdAt: 'asc' }],
     include: { order: { select: { id: true, number: true } } },
   })
+  if (can(role, 'customers.read')) return rows
+  return rows.map((a) => ({ ...a, name: a.name.trim().split(/\s+/)[0] ?? '', phone: null, address: null, fee: 0, notes: null, videoUrl: null }))
 }
 
 /**

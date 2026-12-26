@@ -1,11 +1,13 @@
 // My account (every staff member): change my password, and switch on 2-step sign-in with an
 // authenticator app (Google Authenticator, Microsoft Authenticator, …).
 import type { Metadata } from 'next'
-import { changePasswordAction, confirmTotpAction, disableTotpAction } from '@/actions/admin/staff'
+import { changePasswordAction, disableTotpAction } from '@/actions/admin/staff'
 import { ActionForm, SubmitButton } from '@/components/admin/ActionForm'
+import { TwoStepSetup } from '@/components/admin/TwoStepSetup'
 import { Badge } from '@/components/ui/Badge'
 import { Card, CardBody } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
+import { needsTwoStepSetup } from '@/lib/auth/permissions'
 import { requireStaff } from '@/lib/auth/session'
 import { startTotpSetup } from '@/lib/data/admin-staff'
 
@@ -14,6 +16,8 @@ export const metadata: Metadata = { title: 'My account' }
 export default async function AccountPage() {
   const staff = await requireStaff()
   const setup = staff.totpSecret ? null : await startTotpSetup(staff)
+  // In production an owner's 2-step sign-in can't be switched off (only reset by another owner).
+  const mustKeep = needsTwoStepSetup({ role: staff.role, totpSecret: null })
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-4xl">My account</h1>
@@ -42,26 +46,9 @@ export default async function AccountPage() {
               2-step sign-in <Badge tone={staff.totpSecret ? 'emerald' : 'gold'}>{staff.totpSecret ? 'On' : 'Off'}</Badge>
             </h2>
             {setup ? (
-              <>
-                <p className="max-w-2xl text-sm text-ink/80">
-                  With this on, signing in needs your password and a 6-digit code from an app on your phone, so a stolen password alone can&apos;t get in.
-                  Scan the code with an authenticator app, then type the 6 digits it shows.
-                </p>
-                <div className="flex flex-wrap items-start gap-6">
-                  {/* The QR code is made on our server from the secret below; nothing leaves the shop. */}
-                  <div className="rounded-lg bg-white p-2 ring-1 ring-ink/10" role="img" aria-label="QR code for your authenticator app" dangerouslySetInnerHTML={{ __html: setup.qrSvg }} />
-                  <div className="flex flex-col gap-3">
-                    <p className="text-sm">
-                      Can&apos;t scan? Type this key into the app: <code className="break-all rounded bg-ink/5 px-1">{setup.secret}</code>
-                    </p>
-                    <ActionForm action={confirmTotpAction} className="max-w-xs">
-                      <input type="hidden" name="secret" value={setup.secret} />
-                      <Input label="6-digit code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required />
-                      <SubmitButton>Switch on</SubmitButton>
-                    </ActionForm>
-                  </div>
-                </div>
-              </>
+              <TwoStepSetup setup={setup} />
+            ) : mustKeep ? (
+              <p className="text-sm text-ink/80">Owners must keep 2-step sign-in on. To move it to a new phone, ask another owner to switch it off for you.</p>
             ) : (
               <ActionForm action={disableTotpAction} className="max-w-xs">
                 <p className="text-sm text-ink/80">To switch it off, type a current code from your app.</p>

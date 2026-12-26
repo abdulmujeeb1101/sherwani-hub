@@ -78,6 +78,37 @@ describe('phone OTP login', () => {
     expect(await sendOtp(`+91${mobile()}`, 'LOGIN', from)).toEqual({ ok: false, reason: 'RATE_LIMITED' })
   })
 
+  it('refuses more than 10 codes a day for the same number, whatever they were for', async () => {
+    const phone = `+91${mobile()}`
+    // Ten codes earlier today (sign-in and order tracking), none in the last 10 minutes.
+    await db.otpCode.createMany({
+      data: Array.from({ length: 10 }, (_, i) => ({
+        phone,
+        purpose: i % 2 ? ('TRACK' as const) : ('LOGIN' as const),
+        codeHash: `old-${i}`,
+        expiresAt: new Date(Date.now() - 50 * 60_000),
+        createdAt: new Date(Date.now() - (60 + i * 30) * 60_000),
+      })),
+    })
+    expect(await sendOtp(phone, 'LOGIN', ip())).toEqual({ ok: false, reason: 'RATE_LIMITED' })
+  })
+
+  it('stops sending codes to anyone once the shop-wide hourly total is reached', async () => {
+    const now = Date.now()
+    const windowStart = new Date(Math.floor(now / 3600_000) * 3600_000)
+    vi.useFakeTimers({ now: windowStart.getTime() + 30 * 60_000, toFake: ['Date'] })
+    await db.rateLimit.upsert({
+      where: { key_windowStart: { key: 'otp:all', windowStart } },
+      create: { key: 'otp:all', windowStart, count: 300 },
+      update: { count: 300 },
+    })
+    try {
+      expect(await sendOtp(`+91${mobile()}`, 'LOGIN', ip())).toEqual({ ok: false, reason: 'RATE_LIMITED' })
+    } finally {
+      await db.rateLimit.deleteMany({ where: { key: 'otp:all' } })
+    }
+  })
+
   it('only the newest code works', async () => {
     const phone = `+91${mobile()}`
     await sendOtp(phone, 'LOGIN', ip())

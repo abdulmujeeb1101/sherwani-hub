@@ -39,7 +39,7 @@ export default async function AppointmentsPage({ searchParams }: PageProps<'/adm
   const today = istDate(new Date())
   const date = typeof params.date === 'string' && isCalendarDate(params.date) ? params.date : today
   const days = view === 'week' ? 7 : 1
-  const list = await staffAppointments(date, days)
+  const list = await staffAppointments(date, days, staff.role)
   const manage = can(staff.role, 'orders.write')
 
   const byDay = new Map<string, typeof list>()

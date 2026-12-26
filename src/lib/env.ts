@@ -35,6 +35,7 @@ const Schema = z.object({
   STORAGE_PROVIDER: z.enum(['local']).default('local'),
   STORAGE_DIR: optional,
   ALLOW_TEST_PROVIDERS: optional,
+  TRUSTED_PROXY_HOPS: z.string().regex(/^[1-9]$/, 'must be a whole number from 1 to 9').optional(),
   NEXT_PUBLIC_GA_ID: optional,
   NEXT_PUBLIC_META_PIXEL_ID: optional,
   NEXT_PUBLIC_CLARITY_ID: optional,

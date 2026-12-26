@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { describe, expect, it } from 'vitest'
 import { safeNextPath } from '@/lib/auth/next-path'
+import { clientIpFrom } from '@/lib/client-ip'
 import { proxy } from '@/proxy'
 
 const visit = (path: string, cookies: Record<string, string> = {}) => {
@@ -54,9 +55,32 @@ describe('safeNextPath', () => {
     ['https://evil.example', '/account'],
     ['//evil.example', '/account'],
     ['/\\evil.example', '/account'],
+    // Browsers drop tabs and line breaks from a URL, so "/\t/evil" would become "//evil".
+    ['/\t/evil.example', '/account'],
+    ['/\n/evil.example', '/account'],
+    ['/account\r\nSet-Cookie: x=1', '/account'],
+    ['/\u0000x', '/account'],
+    ['/\u007f/evil.example', '/account'],
     ['', '/account'],
     [null, '/account'],
   ])('%j → %s', (input, expected) => {
     expect(safeNextPath(input, '/account')).toBe(expected)
+  })
+})
+
+describe('clientIpFrom', () => {
+  it.each([
+    // x-forwarded-for, x-real-ip, trusted proxies in front, expected
+    ['2.2.2.2', null, 1, '2.2.2.2'],
+    // A visitor's own X-Forwarded-For is kept and added to, so only the proxy's entry counts.
+    ['6.6.6.6, 2.2.2.2', null, 1, '2.2.2.2'],
+    ['6.6.6.6, 2.2.2.2, 10.0.0.1', null, 2, '2.2.2.2'],
+    ['2.2.2.2', null, 2, '2.2.2.2'],
+    ['6.6.6.6, 2.2.2.2', null, 0, '2.2.2.2'],
+    [null, '3.3.3.3', 1, '3.3.3.3'],
+    [null, null, 1, 'local'],
+    [' , ', null, 1, 'local'],
+  ])('%j / %j / %i → %s', (forwarded, realIp, hops, expected) => {
+    expect(clientIpFrom(forwarded, realIp, hops)).toBe(expected)
   })
 })
