@@ -1,4 +1,4 @@
-// An order's progress as the customer sees it: each outfit's stages so far, with stage photos.
+// An order's progress as the customer sees it: each outfit's stages so far, with stage photos and clips.
 // Used on the account order page and the guest tracking page (so it has no server-only code).
 import Image from 'next/image'
 import { Check, Truck } from 'lucide-react'
@@ -51,15 +51,21 @@ export function OrderTimelineView({ timeline }: { timeline: OrderTimeline }) {
                   </span>
                   <p className="font-semibold">{e.label}</p>
                   <p className="text-xs text-ink/65">{timeFmt.format(new Date(e.at))}</p>
-                  {e.photos.length > 0 && (
+                  {e.media.length > 0 && (
                     <ul className="mt-2 flex flex-wrap gap-2">
-                      {e.photos.map((url) => (
-                        <li key={url} className="relative h-28 w-20 overflow-hidden rounded-md border border-ink/10">
-                          <a href={url} target="_blank" rel="noreferrer">
-                            <Image src={url} alt={`Photo: ${e.label}`} fill unoptimized className="object-cover" />
-                          </a>
-                        </li>
-                      ))}
+                      {e.media.map((m) =>
+                        m.kind === 'video' ? (
+                          <li key={m.url} className="h-28 w-44 overflow-hidden rounded-md border border-ink/10 bg-ink">
+                            <video src={m.url} controls playsInline preload="metadata" aria-label={`Video: ${e.label}`} className="h-full w-full object-cover" />
+                          </li>
+                        ) : (
+                          <li key={m.url} className="relative h-28 w-20 overflow-hidden rounded-md border border-ink/10">
+                            <a href={m.url} target="_blank" rel="noreferrer">
+                              <Image src={m.url} alt={`Photo: ${e.label}`} fill unoptimized className="object-cover" />
+                            </a>
+                          </li>
+                        ),
+                      )}
                     </ul>
                   )}
                 </li>

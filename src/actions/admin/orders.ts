@@ -8,7 +8,7 @@ import { requireStaff } from '@/lib/auth/session'
 import { cancelOrder, markDelivered, processRefund, recordOfflinePayment, sendBalanceLink, setTracking } from '@/lib/data/admin-orders'
 import { moveAlteration, priceAlteration, requestAlteration } from '@/lib/data/alterations'
 import { changeItem, confirmMeasurements, type ChangePatch } from '@/lib/data/order-changes'
-import { moveStage, OrderActionError } from '@/lib/data/production'
+import { assignItem, moveStage, OrderActionError } from '@/lib/data/production'
 import { db } from '@/lib/db'
 import { MEASUREMENT_FIELDS, validateMeasurements } from '@/lib/domain/measurements'
 import { formatINR, wholeRupeesToPaise } from '@/lib/money'
@@ -128,6 +128,19 @@ export async function processRefundAction(orderId: string, refundId: string, as:
 // ─── Changes to an outfit (Task 22) ──────────────────────────────────────────
 
 const itemPaths = (orderId: string) => [`/admin/orders/${orderId}`, '/admin/production']
+
+/** Gives an outfit to a tailor and sets its trial date. Fields are named per item (several per page). */
+export async function assignItemAction(orderId: string, itemId: string, _prev: ActionState, form: FormData): Promise<ActionState> {
+  const staff = await requireStaff('OWNER', 'SALES')
+  const item = await db.orderItem.findFirst({ where: { id: itemId, orderId }, select: { id: true } })
+  if (!item) return { error: MESSAGES.NOT_FOUND }
+  const tailorId = String(form.get(`tailor-${itemId}`) ?? '').trim()
+  const trialDate = String(form.get(`trial-${itemId}`) ?? '').trim()
+  return run(itemPaths(orderId), async () => {
+    await assignItem(itemId, { tailorId: tailorId || null, trialDate: trialDate || null }, staff)
+    return 'Saved.'
+  })
+}
 
 function describeChange(r: { totalDelta: number; balance: number; credit: number }): string {
   const parts = [r.totalDelta === 0 ? 'Saved. The total is the same.' : `Saved. Total ${r.totalDelta > 0 ? '+' : '−'}${formatINR(Math.abs(r.totalDelta))}.`]

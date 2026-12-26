@@ -168,6 +168,18 @@ describe('changeItem', () => {
     expect(after.measurementStatus).toBe('CONFIRMED')
     expect(after.measurements).toMatchObject({ chest: 100, waist: 86 })
   })
+
+  it("keeps the shop's measurements on the customer's account for next time, updating rather than repeating", async () => {
+    const { order, item } = await designOrder('MEDIUM')
+    await db.orderItem.update({ where: { id: item.id }, data: { personName: 'Zaid' } })
+    await confirmMeasurements(item.id, { chest: 100, waist: 86, height: 178 }, sales)
+    await confirmMeasurements(item.id, { chest: 101, waist: 86, height: 178 }, sales)
+
+    const profiles = await db.measurementProfile.findMany({ where: { customerId: order.customerId, name: 'Zaid' } })
+    expect(profiles).toHaveLength(1)
+    expect(profiles[0]).toMatchObject({ source: 'SHOP_MEASURED', unit: 'cm', verifiedById: sales.id })
+    expect(profiles[0]!.values).toMatchObject({ chest: 101, waist: 86 })
+  })
 })
 
 describe('alterations', () => {

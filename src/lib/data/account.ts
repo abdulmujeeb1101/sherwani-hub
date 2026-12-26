@@ -126,6 +126,17 @@ export async function deleteMeasurementProfile(customerId: string, id: string): 
   return (await db.measurementProfile.deleteMany({ where: { id, customerId } })).count > 0
 }
 
+/**
+ * Measurements taken at the shop (cm), kept on the customer's account for the next order: the
+ * profile with this name is updated (and marked as measured by the shop), or a new one is made.
+ */
+export async function keepShopMeasurements(customerId: string, name: string, values: Record<string, number>, staffId: string): Promise<void> {
+  const verified = { values, source: 'SHOP_MEASURED' as const, verifiedAt: new Date(), verifiedById: staffId }
+  const existing = await db.measurementProfile.findFirst({ where: { customerId, name }, select: { id: true } })
+  if (existing) await db.measurementProfile.update({ where: { id: existing.id }, data: verified })
+  else await db.measurementProfile.create({ data: { customerId, name, unit: 'cm', body: {}, ...verified } })
+}
+
 export function listMeasurementProfiles(customerId: string) {
   return db.measurementProfile.findMany({ where: { customerId }, orderBy: { updatedAt: 'desc' } })
 }

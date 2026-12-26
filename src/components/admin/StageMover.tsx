@@ -1,6 +1,6 @@
 'use client'
-// Big buttons to move an outfit to its next stage, with an optional note and stage photos (the
-// customer sees them on their order page). Used on the tailor's phone page and the order page.
+// Big buttons to move an outfit to its next stage, with an optional note and stage photos or short
+// clips (the customer sees them on their order page). Used on the tailor's phone page and the order page.
 import { useState, useTransition } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
@@ -27,7 +27,7 @@ export function StageMover({
 }) {
   const router = useRouter()
   const [note, setNote] = useState('')
-  const [photos, setPhotos] = useState<{ id: string; url: string }[]>([])
+  const [photos, setPhotos] = useState<{ id: string; url: string; video: boolean }[]>([])
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, start] = useTransition()
@@ -42,10 +42,10 @@ export function StageMover({
         const res = await fetch('/api/upload', { method: 'POST', body })
         const json = (await res.json().catch(() => ({}))) as { id?: string; url?: string; error?: string }
         if (!res.ok || !json.id || !json.url) {
-          toast(json.error ?? 'Could not upload that photo.', 'error')
+          toast(json.error ?? 'Could not upload that file.', 'error')
           continue
         }
-        setPhotos((p) => [...p, { id: json.id!, url: json.url! }])
+        setPhotos((p) => [...p, { id: json.id!, url: json.url!, video: file.type.startsWith('video/') }])
       }
     } finally {
       setUploading(false)
@@ -81,19 +81,23 @@ export function StageMover({
         <div>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-emerald px-4 py-2.5 text-sm font-semibold text-emerald hover:bg-emerald/5">
             <Camera className="h-5 w-5" aria-hidden />
-            {uploading ? 'Uploading…' : 'Add stage photos'}
+            {uploading ? 'Uploading…' : 'Add stage photos or a clip'}
             <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4" multiple capture="environment" className="sr-only" onChange={(e) => upload(e.target.files)} />
           </label>
           {photos.length > 0 && (
             <ul className="mt-3 flex flex-wrap gap-2">
               {photos.map((p) => (
-                <li key={p.id} className="relative h-20 w-16 overflow-hidden rounded border border-ink/15">
-                  <Image src={p.url} alt="Stage photo" fill unoptimized className="object-cover" />
+                <li key={p.id} className={p.video ? 'h-20 w-28 overflow-hidden rounded border border-ink/15 bg-ink' : 'relative h-20 w-16 overflow-hidden rounded border border-ink/15'}>
+                  {p.video ? (
+                    <video src={p.url} muted playsInline preload="metadata" aria-label="Stage clip" className="h-full w-full object-cover" />
+                  ) : (
+                    <Image src={p.url} alt="Stage photo" fill unoptimized className="object-cover" />
+                  )}
                 </li>
               ))}
             </ul>
           )}
-          <p className="mt-1 text-xs text-ink/60">Photos go with the next move, and the customer can see them.</p>
+          <p className="mt-1 text-xs text-ink/60">Photos and short MP4 clips go with the next move, and the customer can see them.</p>
         </div>
       )}
       {error && (

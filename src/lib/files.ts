@@ -47,6 +47,13 @@ export function fileUrl(file: Pick<FileRow, 'id' | 'visibility' | 'key'>): strin
   return file.visibility === 'PUBLIC' ? `/media/${file.key}` : `/api/files/${file.id}`
 }
 
+export type MediaKind = 'image' | 'video'
+
+/** Stage media can be photos or short clips: pages show a clip as a video, not as a broken image. */
+export function mediaOf(file: Pick<FileRow, 'id' | 'visibility' | 'key' | 'mime'>): { url: string; kind: MediaKind } {
+  return { url: fileUrl(file), kind: file.mime.startsWith('video/') ? 'video' : 'image' }
+}
+
 export async function saveUpload(
   bytes: Uint8Array,
   meta: {

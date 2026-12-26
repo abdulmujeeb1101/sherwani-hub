@@ -6,6 +6,7 @@ import type { StaffUser } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
 import { can } from '@/lib/auth/permissions'
 import { loginOrCreateCustomer } from '@/lib/auth/otp'
+import { keepShopMeasurements } from '@/lib/data/account'
 import { placeOrderFromItems, previewItems, type CheckoutErrorCode, type DirectItem } from '@/lib/data/checkout'
 import { quoteDesign } from '@/lib/data/studio'
 import type { DeadlineResult } from '@/lib/domain/deadline'
@@ -108,18 +109,7 @@ export async function createWalkInOrder(staff: StaffUser, input: WalkInInput): P
   // Keep the shop's measurements on the customer's account for the next order.
   for (const i of w.items) {
     if (i.measurements?.source !== 'SHOP_MEASURED') continue
-    await db.measurementProfile.create({
-      data: {
-        customerId: customer.id,
-        name: i.personName || w.name,
-        unit: 'cm',
-        values: i.measurements.values,
-        body: {},
-        source: 'SHOP_MEASURED',
-        verifiedAt: new Date(),
-        verifiedById: staff.id,
-      },
-    })
+    await keepShopMeasurements(customer.id, i.personName || w.name, i.measurements.values, staff.id)
   }
   await db.auditLog.create({
     data: { staffId: staff.id, action: 'order.walk_in', entity: 'Order', entityId: placed.orderId, after: { paid: w.advance.amount, method: w.advance.method } },

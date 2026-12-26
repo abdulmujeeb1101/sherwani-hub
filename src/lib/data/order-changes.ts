@@ -6,6 +6,7 @@
 import type { Coupon, Order, Prisma, StaffUser } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
 import { can } from '@/lib/auth/permissions'
+import { keepShopMeasurements } from '@/lib/data/account'
 import { OrderActionError } from '@/lib/data/production'
 import { checkReferenceFiles, quoteDesign } from '@/lib/data/studio'
 import { embroideryLevelOf } from '@/lib/domain/design'
@@ -222,10 +223,19 @@ export async function changeItem(itemId: string, patch: ChangePatch, actor: Chan
 }
 
 /** Shop-measured numbers: the outfit's measurements become CONFIRMED, so cutting can start. */
+/** Staff confirm an outfit's measurements; they're also kept on the customer's account for next time. */
 export async function confirmMeasurements(itemId: string, values: Record<string, number>, staff: StaffUser): Promise<ChangeResult> {
-  const item = await db.orderItem.findUnique({ where: { id: itemId }, select: { version: true } })
+  const item = await db.orderItem.findUnique({
+    where: { id: itemId },
+    select: { version: true, personName: true, order: { select: { customerId: true, customer: { select: { name: true, deletedAt: true } } } } },
+  })
   if (!item) throw new OrderActionError('NOT_FOUND')
-  return changeItem(itemId, { measurements: { values, source: 'SHOP_MEASURED' } }, { kind: 'STAFF', staff }, item.version)
+  const result = await changeItem(itemId, { measurements: { values, source: 'SHOP_MEASURED' } }, { kind: 'STAFF', staff }, item.version)
+  const { customer, customerId } = item.order
+  if (!customer.deletedAt) {
+    await keepShopMeasurements(customerId, item.personName?.trim() || customer.name?.trim() || 'Measured at the shop', values, staff.id)
+  }
+  return result
 }
 
 /** The order's discounts as they were placed, so percentage ones can be re-applied. */

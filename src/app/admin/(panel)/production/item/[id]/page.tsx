@@ -54,8 +54,14 @@ export default async function ProductionItemPage({ params }: PageProps<'/admin/p
           {(item.personName ?? item.customerFirstName) && ` · for ${item.personName ?? item.customerFirstName}`}
         </p>
         <p className="mt-1 text-ink/75">
-          {item.dueDate && <>Due {showDay(item.dueDate)}</>}
-          {item.eventDate && <> · event {showDay(item.eventDate)}</>}
+          {[
+            item.dueDate && `Due ${showDay(item.dueDate)}`,
+            item.trialDate && `trial ${showDay(item.trialDate)}`,
+            item.eventDate && `event ${showDay(item.eventDate)}`,
+            item.tailorName && `with ${item.tailorName}`,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </p>
       </div>
 
@@ -88,16 +94,20 @@ export default async function ProductionItemPage({ params }: PageProps<'/admin/p
         </section>
       )}
 
-      {item.stagePhotos.length > 0 && (
+      {item.stageMedia.length > 0 && (
         <section>
-          <h2 className="text-2xl">Stage photos</h2>
+          <h2 className="text-2xl">Stage photos and clips</h2>
           <ul className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
-            {item.stagePhotos.map((p) => (
+            {item.stageMedia.map((p) => (
               <li key={p.url} className="relative aspect-[3/4] overflow-hidden rounded-lg border border-ink/10 bg-white">
-                <a href={p.url} target="_blank" rel="noreferrer">
-                  <Image src={p.url} alt={`Photo at ${STAGE_NAMES[p.stage]}`} fill unoptimized className="object-cover" />
-                </a>
-                <span className="absolute inset-x-0 bottom-0 bg-ink/60 px-1.5 py-0.5 text-[11px] text-ivory">{STAGE_NAMES[p.stage]}</span>
+                {p.kind === 'video' ? (
+                  <video src={p.url} controls playsInline preload="metadata" aria-label={`Clip at ${STAGE_NAMES[p.stage]}`} className="h-full w-full bg-ink object-cover" />
+                ) : (
+                  <a href={p.url} target="_blank" rel="noreferrer">
+                    <Image src={p.url} alt={`Photo at ${STAGE_NAMES[p.stage]}`} fill unoptimized className="object-cover" />
+                  </a>
+                )}
+                <span className="pointer-events-none absolute inset-x-0 top-0 bg-ink/60 px-1.5 py-0.5 text-[11px] text-ivory">{STAGE_NAMES[p.stage]}</span>
               </li>
             ))}
           </ul>

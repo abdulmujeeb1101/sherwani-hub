@@ -6,7 +6,8 @@ import { saveAddress } from '@/lib/data/account'
 import { cancelOrder, markDelivered, recordOfflinePayment, sendBalanceLink, setTracking } from '@/lib/data/admin-orders'
 import { placeOrder, type CheckoutInput } from '@/lib/data/checkout'
 import { markPaymentPaid } from '@/lib/data/payments'
-import { moveStage, tailorItemView } from '@/lib/data/production'
+import { assignItem, moveStage, productionBoard, tailorItemView } from '@/lib/data/production'
+import { orderTimeline } from '@/lib/data/tracking'
 import { seed, STAFF_EMAILS } from '../../prisma/seed-data'
 import { customerWithQuote } from './helpers'
 
@@ -96,6 +97,16 @@ describe('moveStage', () => {
     expect(await db.stageMedia.count({ where: { fileId: photo.id } })).toBe(1)
   })
 
+  it('keeps a stage clip as a video, for the customer and the tailor', async () => {
+    const { order, item } = await paidOrder()
+    const clip = await db.file.create({ data: { key: `private/stage-${randomUUID()}.mp4`, visibility: 'PRIVATE', mime: 'video/mp4', size: 10, staffId: tailor.id } })
+    await moveStage(item.id, 'FABRIC_READY', tailor, { expectedVersion: item.version, mediaFileIds: [clip.id] })
+
+    const timeline = await orderTimeline(order.id)
+    expect(timeline?.items[0]?.events.flatMap((e) => e.media)).toContainEqual({ url: `/api/files/${clip.id}`, kind: 'video' })
+    expect((await tailorItemView(item.id)).stageMedia).toContainEqual({ stage: 'FABRIC_READY', url: `/api/files/${clip.id}`, kind: 'video' })
+  })
+
   it('sends "ready" with a link to pay the balance when the last outfit is ready', async () => {
     const { order, item } = await paidOrder()
     const finishing = await setStage(item.id, 'FINISHING', { measurementStatus: 'CONFIRMED' })
@@ -106,6 +117,27 @@ describe('moveStage', () => {
     const ready = await db.notification.findFirstOrThrow({ where: { orderId: order.id, template: 'ORDER_READY' } })
     expect((ready.vars as { link: string }).link).toMatch(/\/pay\//)
     expect(await db.payment.count({ where: { orderId: order.id, purpose: 'BALANCE', status: 'CREATED', amount: 1000000 } })).toBe(1)
+  })
+})
+
+describe('assignItem', () => {
+  it('lets owner or sales give an outfit to a tailor with a trial date, and the board filters by tailor', async () => {
+    const { item } = await paidOrder()
+    await expect(assignItem(item.id, { tailorId: tailor.id, trialDate: '2027-01-20' }, tailor)).rejects.toMatchObject({ code: 'NOT_ALLOWED' })
+    await expect(assignItem(item.id, { tailorId: sales.id, trialDate: null }, owner)).rejects.toMatchObject({ code: 'BAD_INPUT' })
+    await expect(assignItem(item.id, { tailorId: tailor.id, trialDate: '20-01-2027' }, owner)).rejects.toMatchObject({ code: 'BAD_INPUT' })
+
+    await assignItem(item.id, { tailorId: tailor.id, trialDate: '2027-01-20' }, sales)
+
+    expect(await tailorItemView(item.id)).toMatchObject({ tailorName: tailor.name, trialDate: '2027-01-20' })
+    const ids = (board: Awaited<ReturnType<typeof productionBoard>>) => Object.values(board).flat().map((i) => i.id)
+    expect(ids(await productionBoard({ tailorId: tailor.id }))).toContain(item.id)
+    expect(ids(await productionBoard({ tailorId: 'NONE' }))).not.toContain(item.id)
+    expect(ids(await productionBoard())).toContain(item.id)
+    expect(await db.auditLog.count({ where: { entityId: item.id, action: 'item.assign' } })).toBe(1)
+
+    await assignItem(item.id, { tailorId: null, trialDate: null }, owner)
+    expect(ids(await productionBoard({ tailorId: 'NONE' }))).toContain(item.id)
   })
 })
 

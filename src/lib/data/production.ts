@@ -3,13 +3,14 @@
 // guarded by the item's version, so two screens can't both move the same outfit.
 import type { GarmentType, MeasurementStatus, Stage, StaffUser, Texture } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
+import { can } from '@/lib/auth/permissions'
 import { loadStudioCatalog } from '@/lib/data/studio'
 import { balancePaymentLink } from '@/lib/data/payments'
-import { addDays, istDate } from '@/lib/dates'
+import { addDays, isCalendarDate, istDate } from '@/lib/dates'
 import { designSummary } from '@/lib/domain/design'
 import { canTransition, CUSTOMER_STAGE_LABELS, deriveOrderStatus, nextStages, STAGES, type TransitionRefusal } from '@/lib/domain/stages'
 import { DesignConfigSchema } from '@/lib/domain/types'
-import { fileUrl } from '@/lib/files'
+import { fileUrl, mediaOf, type MediaKind } from '@/lib/files'
 import { enqueueMessage } from '@/lib/integrations/messaging/outbox'
 import { formatINR } from '@/lib/money'
 
@@ -152,6 +153,9 @@ export type TailorItem = {
   stage: Stage | null
   nextStages: Stage[]
   dueDate: string | null
+  trialDate: string | null
+  /** The tailor this outfit is given to (staff name only). */
+  tailorName: string | null
   eventDate: string | null
   rush: boolean
   hasEmbroidery: boolean
@@ -162,7 +166,8 @@ export type TailorItem = {
   fabric: { name: string; colourHex: string; texture: Texture } | 'OWN' | null
   quoteNote: string | null
   referencePhotos: string[]
-  stagePhotos: { stage: Stage; url: string }[]
+  /** Stage photos and short clips. */
+  stageMedia: { stage: Stage; url: string; kind: MediaKind }[]
   history: { from: Stage | null; to: Stage; at: string; by: string | null; note: string | null }[]
 }
 
@@ -174,6 +179,7 @@ export async function tailorItemView(itemId: string): Promise<TailorItem> {
     where: { id: itemId },
     include: {
       order: { select: { number: true, rush: true, eventDate: true, customer: { select: { name: true } } } },
+      tailor: { select: { name: true } },
       stageEvents: { orderBy: { createdAt: 'asc' }, include: { staff: { select: { name: true } }, media: { include: { file: true } } } },
     },
   })
@@ -208,6 +214,8 @@ export async function tailorItemView(itemId: string): Promise<TailorItem> {
     stage: item.stage,
     nextStages: item.stage ? nextStages(item.stage, item.hasEmbroidery) : [],
     dueDate: dayOf(item.dueDate),
+    trialDate: dayOf(item.trialDate),
+    tailorName: item.tailor?.name ?? null,
     eventDate: dayOf(item.order.eventDate),
     rush: item.order.rush,
     hasEmbroidery: item.hasEmbroidery,
@@ -217,7 +225,7 @@ export async function tailorItemView(itemId: string): Promise<TailorItem> {
     fabric,
     quoteNote: quote?.description ?? null,
     referencePhotos: [...designPhotos, ...(quote?.files.map((f) => f.file) ?? [])].map((f) => fileUrl(f)),
-    stagePhotos: item.stageEvents.flatMap((e) => e.media.map((m) => ({ stage: e.toStage, url: fileUrl(m.file) }))),
+    stageMedia: item.stageEvents.flatMap((e) => e.media.map((m) => ({ stage: e.toStage, ...mediaOf(m.file) }))),
     history: item.stageEvents.map((e) => ({ from: e.fromStage, to: e.toStage, at: e.createdAt.toISOString(), by: e.staff?.name ?? null, note: e.note })),
   }
 }
@@ -230,18 +238,24 @@ export type BoardItem = {
   customerFirstName: string | null
   orderNumber: string
   dueDate: string | null
+  trialDate: string | null
+  tailorName: string | null
   late: boolean
   rush: boolean
   measurementStatus: MeasurementStatus
 }
 
-/** Every outfit being made, by stage, soonest due first. */
-export async function productionBoard(): Promise<Record<Stage, BoardItem[]>> {
+/**
+ * Every outfit being made, by stage, soonest due first. `tailorId` shows one tailor's outfits, or
+ * 'NONE' the ones not given to anyone yet (design §5.12, "filter by tailor").
+ */
+export async function productionBoard(filter: { tailorId?: string | 'NONE' } = {}): Promise<Record<Stage, BoardItem[]>> {
   const today = istDate(new Date())
   const items = await db.orderItem.findMany({
     where: {
       stage: { in: STAGES.filter((s) => s !== 'DELIVERED') },
       order: { status: { notIn: ['CANCELLED', 'PENDING_PAYMENT'] } },
+      ...(filter.tailorId === 'NONE' ? { tailorId: null } : filter.tailorId ? { tailorId: filter.tailorId } : {}),
     },
     orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }],
     select: {
@@ -250,7 +264,9 @@ export async function productionBoard(): Promise<Record<Stage, BoardItem[]>> {
       stage: true,
       personName: true,
       dueDate: true,
+      trialDate: true,
       measurementStatus: true,
+      tailor: { select: { name: true } },
       order: { select: { number: true, rush: true, customer: { select: { name: true } } } },
     },
   })
@@ -266,12 +282,45 @@ export async function productionBoard(): Promise<Record<Stage, BoardItem[]>> {
       customerFirstName: i.order.customer.name?.trim().split(/\s+/)[0] ?? null,
       orderNumber: i.order.number,
       dueDate: due,
+      trialDate: dayOf(i.trialDate),
+      tailorName: i.tailor?.name ?? null,
       late: due !== null && due < today && i.stage !== 'READY',
       rush: i.order.rush,
       measurementStatus: i.measurementStatus,
     })
   }
   return board
+}
+
+/** Active staff with the tailor role: who outfits can be given to, and the board's filter. */
+export function activeTailors(): Promise<{ id: string; name: string }[]> {
+  return db.staffUser.findMany({ where: { role: 'TAILOR', active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true } })
+}
+
+/**
+ * Owner or sales give an outfit to a tailor (an active staff member with the tailor role) and set
+ * its trial date ("YYYY-MM-DD"); null clears either. Shown on the board, the job card, the tailor's
+ * page and the customer's tracker (the trial date).
+ */
+export async function assignItem(itemId: string, input: { tailorId: string | null; trialDate: string | null }, staff: StaffUser): Promise<void> {
+  if (!can(staff.role, 'orders.write')) throw new OrderActionError('NOT_ALLOWED')
+  if (input.trialDate !== null && !isCalendarDate(input.trialDate)) throw new OrderActionError('BAD_INPUT')
+  if (input.tailorId !== null) {
+    const tailor = await db.staffUser.findUnique({ where: { id: input.tailorId }, select: { role: true, active: true } })
+    if (!tailor || !tailor.active || tailor.role !== 'TAILOR') throw new OrderActionError('BAD_INPUT')
+  }
+  await db.$transaction(async (tx) => {
+    const item = await tx.orderItem.findUnique({ where: { id: itemId }, select: { stage: true, order: { select: { status: true } } } })
+    if (!item?.stage) throw new OrderActionError('NOT_FOUND')
+    if (item.order.status === 'CANCELLED') throw new OrderActionError('ORDER_CANCELLED')
+    await tx.orderItem.update({
+      where: { id: itemId },
+      data: { tailorId: input.tailorId, trialDate: input.trialDate ? new Date(`${input.trialDate}T00:00:00Z`) : null },
+    })
+    await tx.auditLog.create({
+      data: { staffId: staff.id, action: 'item.assign', entity: 'OrderItem', entityId: itemId, after: { tailorId: input.tailorId, trialDate: input.trialDate } },
+    })
+  })
 }
 
 /** The last day of free alterations after delivery, e.g. "20 Dec 2026". */

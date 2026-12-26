@@ -7,10 +7,10 @@ import { db } from '@/lib/db'
 import { hit } from '@/lib/auth/rate-limit'
 import { sendOtp, verifyOtp } from '@/lib/auth/otp'
 import { CUSTOMER_STAGE_LABELS, ORDER_STATUS_LABELS } from '@/lib/domain/stages'
-import { fileUrl } from '@/lib/files'
+import { mediaOf, type MediaKind } from '@/lib/files'
 import { normalizePhone } from '@/lib/phone'
 
-export type TimelineEvent = { stage: Stage; label: string; at: string; photos: string[] }
+export type TimelineEvent = { stage: Stage; label: string; at: string; media: { url: string; kind: MediaKind }[] }
 
 export type OrderTimeline = {
   number: string
@@ -65,7 +65,7 @@ export async function orderTimeline(orderId: string): Promise<OrderTimeline | nu
         stage: e.toStage,
         label: CUSTOMER_STAGE_LABELS[e.toStage],
         at: e.createdAt.toISOString(),
-        photos: e.media.map((m) => fileUrl(m.file)),
+        media: e.media.map((m) => mediaOf(m.file)),
       })),
     })),
   }

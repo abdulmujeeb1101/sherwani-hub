@@ -43,9 +43,11 @@ export default async function JobCardPage({ params }: PageProps<'/admin/orders/[
             </p>
             <p className="mt-1 text-sm font-semibold">
               {item.dueDate ? `Due ${showDay(item.dueDate)}` : 'No due date'}
+              {item.trialDate && ` · trial ${showDay(item.trialDate)}`}
               {item.eventDate && ` · event ${showDay(item.eventDate)}`}
               {item.rush && ' · RUSH'}
             </p>
+            <p className="mt-0.5 text-sm">Tailor: {item.tailorName ?? '________________'}</p>
           </div>
           <div className="flex shrink-0 flex-col items-center gap-1">
             <div className="h-24 w-24" role="img" aria-label="QR code to open this outfit in the workshop" dangerouslySetInnerHTML={{ __html: qr }} />

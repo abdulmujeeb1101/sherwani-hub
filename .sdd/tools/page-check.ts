@@ -16,8 +16,9 @@ import { db } from '@/lib/db'
 type Check = {
   as: string
   url: string
-  /** Field label → value to type, and checkbox labels to tick, before pressing "click". */
+  /** Field label → value to type, drop-down label → option to choose, and checkbox labels to tick, before pressing "click". */
   fill?: Record<string, string>
+  choose?: Record<string, string>
   tick?: string[]
   click?: string
   expect?: string[]
@@ -71,6 +72,7 @@ try {
     // Fields are looked up inside the form of the button to press (labels like "Reason" repeat).
     const scope = check.click ? page.locator('form').filter({ has: page.getByRole('button', { name: check.click, exact: true }) }) : page.locator('body')
     for (const [label, value] of Object.entries(check.fill ?? {})) await scope.getByLabel(label, { exact: true }).fill(value)
+    for (const [label, option] of Object.entries(check.choose ?? {})) await scope.getByLabel(label, { exact: true }).selectOption({ label: option })
     for (const label of check.tick ?? []) await scope.getByLabel(label, { exact: true }).check()
     if (check.click) {
       // A server action is a POST to the page; its answer carries the message or the refreshed page.

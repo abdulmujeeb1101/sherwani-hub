@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowLeft, Pencil, Printer, Scissors } from 'lucide-react'
 import {
+  assignItemAction,
   cancelOrderAction,
   createAlterationAction,
   moveAlterationAction,
@@ -27,6 +28,7 @@ import { requireStaff } from '@/lib/auth/session'
 import { getOrderForStaff } from '@/lib/data/admin-orders'
 import { ALTERATION_LABELS, alterationsForOrder, nextAlterationSteps } from '@/lib/data/alterations'
 import { orderChanges } from '@/lib/data/order-changes'
+import { activeTailors } from '@/lib/data/production'
 import { nextStages, ORDER_STATUS_LABELS } from '@/lib/domain/stages'
 import { formatINR } from '@/lib/money'
 import { orderStatusTone, STAGE_NAMES } from '@/lib/stage-names'
@@ -68,7 +70,7 @@ export default async function OrderPage({ params }: PageProps<'/admin/orders/[id
   const { id } = await params
   const order = await getOrderForStaff(id)
   if (!order) notFound()
-  const [alterations, changes] = await Promise.all([alterationsForOrder(order.id), orderChanges(order.id)])
+  const [alterations, changes, tailors] = await Promise.all([alterationsForOrder(order.id), orderChanges(order.id), activeTailors()])
 
   // A cancelled order owes nothing (what goes back is listed under "Money to give back").
   const balance = order.status === 'CANCELLED' ? 0 : Math.max(0, order.total - order.amountPaid)
@@ -139,6 +141,21 @@ export default async function OrderPage({ params }: PageProps<'/admin/orders/[id
                       </div>
                     )}
                   </div>
+
+                  {item.stage && open && item.stage !== 'DELIVERED' && (
+                    <ActionForm action={assignItemAction.bind(null, order.id, item.id)} className="flex-row flex-wrap items-end">
+                      <Select
+                        label="Tailor"
+                        name={`tailor-${item.id}`}
+                        defaultValue={item.tailorId ?? ''}
+                        options={[{ value: '', label: 'Not given to anyone' }, ...tailors.map((t) => ({ value: t.id, label: t.name }))]}
+                      />
+                      <Input label="Trial date" name={`trial-${item.id}`} type="date" defaultValue={item.trialDate ? item.trialDate.toISOString().slice(0, 10) : ''} />
+                      <SubmitButton variant="outline" pendingLabel="Saving…">
+                        Save
+                      </SubmitButton>
+                    </ActionForm>
+                  )}
 
                   {item.stage && open && order.status !== 'PENDING_PAYMENT' && (
                     <StageMover

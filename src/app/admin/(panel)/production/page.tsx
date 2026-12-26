@@ -7,7 +7,7 @@ import { ActionForm, SubmitButton } from '@/components/admin/ActionForm'
 import { Badge } from '@/components/ui/Badge'
 import { requireStaff } from '@/lib/auth/session'
 import { ALTERATION_LABELS, nextAlterationSteps, openAlterations } from '@/lib/data/alterations'
-import { productionBoard } from '@/lib/data/production'
+import { activeTailors, productionBoard } from '@/lib/data/production'
 import { STAGES } from '@/lib/domain/stages'
 import { cn } from '@/lib/cn'
 import { STAGE_NAMES } from '@/lib/stage-names'
@@ -17,9 +17,14 @@ export const metadata: Metadata = { title: 'Production' }
 const dayFmt = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const showDay = (d: string) => dayFmt.format(new Date(`${d}T00:00:00Z`))
 
-export default async function ProductionPage() {
+export default async function ProductionPage({ searchParams }: PageProps<'/admin/production'>) {
   const staff = await requireStaff()
-  const [board, alterations] = await Promise.all([productionBoard(), openAlterations()])
+  const params = await searchParams
+  const tailors = await activeTailors()
+  // ?tailor=all | none | <staff id>. Tailors start with their own outfits; everyone else with all.
+  const asked = typeof params.tailor === 'string' ? params.tailor : staff.role === 'TAILOR' ? staff.id : 'all'
+  const filter = asked === 'none' ? 'NONE' : tailors.some((t) => t.id === asked) ? asked : undefined
+  const [board, alterations] = await Promise.all([productionBoard({ tailorId: filter }), openAlterations()])
   // Tailors do the work steps; handing back and cancelling are for the front desk.
   const steps = (status: (typeof alterations)[number]['status']) =>
     nextAlterationSteps(status).filter((to) => staff.role !== 'TAILOR' || (to !== 'DONE' && to !== 'CANCELLED'))
@@ -32,10 +37,27 @@ export default async function ProductionPage() {
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h1 className="text-4xl">Production</h1>
         <p className="text-sm text-ink/70">
-          {total} {total === 1 ? 'outfit' : 'outfits'} in the workshop
+          {total} {total === 1 ? 'outfit' : 'outfits'} {filter === undefined ? 'in the workshop' : filter === 'NONE' ? 'not given to a tailor' : `with ${tailors.find((t) => t.id === filter)?.name}`}
           {late > 0 && <span className="font-semibold text-maroon"> · {late} late</span>}
         </p>
       </div>
+
+      <nav aria-label="Whose outfits" className="flex flex-wrap gap-1">
+        {[
+          { key: 'all', label: 'All', active: filter === undefined },
+          ...tailors.map((t) => ({ key: t.id, label: t.id === staff.id ? `Mine (${t.name})` : t.name, active: filter === t.id })),
+          { key: 'none', label: 'Not given to anyone', active: filter === 'NONE' },
+        ].map((tab) => (
+          <Link
+            key={tab.key}
+            href={`/admin/production?tailor=${tab.key}`}
+            aria-current={tab.active ? 'page' : undefined}
+            className={cn('rounded-full px-4 py-1.5 text-sm font-semibold', tab.active ? 'bg-emerald text-ivory' : 'border border-ink/10 bg-white text-emerald hover:bg-emerald/10')}
+          >
+            {tab.label}
+          </Link>
+        ))}
+      </nav>
 
       <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:px-8">
         <ol className="flex min-w-max gap-4" aria-label="Stages">
@@ -63,8 +85,10 @@ export default async function ProductionPage() {
                           {item.orderNumber}
                           {(item.personName ?? item.customerFirstName) && ` · ${item.personName ?? item.customerFirstName}`}
                         </p>
+                        {item.tailorName && <p className="text-xs text-ink/60">With {item.tailorName}</p>}
                         <div className="mt-2 flex flex-wrap gap-1">
                           {item.dueDate && <Badge tone={item.late ? 'maroon' : 'neutral'}>{item.late ? 'Late' : 'Due'} {showDay(item.dueDate)}</Badge>}
+                          {item.trialDate && <Badge tone="gold">Trial {showDay(item.trialDate)}</Badge>}
                           {item.rush && <Badge tone="maroon">Rush</Badge>}
                           {item.measurementStatus !== 'CONFIRMED' && item.measurementStatus !== 'NOT_NEEDED' && (stage === 'NEW' || stage === 'FABRIC_READY') && (
                             <Badge tone="gold">Measurements to confirm</Badge>
