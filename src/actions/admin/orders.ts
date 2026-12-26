@@ -5,13 +5,13 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import type { Stage } from '@/generated/prisma/client'
 import { requireStaff } from '@/lib/auth/session'
-import { cancelOrder, markDelivered, recordOfflinePayment, sendBalanceLink, setTracking } from '@/lib/data/admin-orders'
+import { cancelOrder, markDelivered, processRefund, recordOfflinePayment, sendBalanceLink, setTracking } from '@/lib/data/admin-orders'
 import { moveAlteration, priceAlteration, requestAlteration } from '@/lib/data/alterations'
 import { changeItem, confirmMeasurements, type ChangePatch } from '@/lib/data/order-changes'
 import { moveStage, OrderActionError } from '@/lib/data/production'
 import { db } from '@/lib/db'
 import { MEASUREMENT_FIELDS, validateMeasurements } from '@/lib/domain/measurements'
-import { formatINR } from '@/lib/money'
+import { formatINR, wholeRupeesToPaise } from '@/lib/money'
 import { STAFF_MESSAGES as MESSAGES } from '@/lib/order-messages'
 import { STAGES } from '@/lib/domain/stages'
 
@@ -51,14 +51,16 @@ export async function moveItemStage(input: unknown): Promise<ActionState> {
   })
 }
 
-const Money = z.object({ method: z.enum(['CASH', 'UPI_COUNTER', 'CARD_COUNTER']), rupees: z.coerce.number().positive().max(10_000_000) })
+const OfflineMethod = z.enum(['CASH', 'UPI_COUNTER', 'CARD_COUNTER'])
 
 export async function recordPaymentAction(orderId: string, _prev: ActionState, form: FormData): Promise<ActionState> {
   const staff = await requireStaff('OWNER', 'SALES')
-  const parsed = Money.safeParse({ method: form.get('method'), rupees: form.get('rupees') })
-  if (!parsed.success) return { error: MESSAGES.BAD_INPUT }
+  const method = OfflineMethod.safeParse(form.get('method'))
+  if (!method.success) return { error: MESSAGES.BAD_INPUT }
+  const amount = wholeRupeesToPaise(form.get('rupees'))
+  if (amount === null) return { error: 'Enter the amount in whole rupees, without paise.' }
   return run([`/admin/orders/${orderId}`], async () => {
-    await recordOfflinePayment(orderId, { method: parsed.data.method, amount: Math.round(parsed.data.rupees * 100) }, staff)
+    await recordOfflinePayment(orderId, { method: method.data, amount }, staff)
     return 'Payment recorded.'
   })
 }
@@ -82,6 +84,7 @@ export async function setTrackingAction(orderId: string, _prev: ActionState, for
         trackingUrl: String(form.get('trackingUrl') ?? ''),
       },
       staff,
+      { override: form.get('override') === 'on', reason: String(form.get('reason') ?? '') || undefined },
     )
     return 'Marked as dispatched. The customer has the tracking link.'
   })
@@ -104,6 +107,21 @@ export async function cancelOrderAction(orderId: string, _prev: ActionState, for
   return run([`/admin/orders/${orderId}`], async () => {
     await cancelOrder(orderId, staff, { reason: String(form.get('cancelReason') ?? ''), refund: form.get('refund') === 'REFUND' ? 'REFUND' : 'CREDIT' })
     return 'Order cancelled.'
+  })
+}
+
+const RefundAs = z.enum(['REFUND', 'CREDIT'])
+
+/** Owner only: makes a waiting or failed refund (back to how they paid), or gives it as store credit. */
+export async function processRefundAction(orderId: string, refundId: string, as: string): Promise<ActionState> {
+  const staff = await requireStaff('OWNER')
+  const kind = RefundAs.safeParse(as)
+  if (!kind.success) return { error: MESSAGES.BAD_INPUT }
+  const refund = await db.refund.findFirst({ where: { id: refundId, payment: { orderId } }, select: { id: true } })
+  if (!refund) return { error: MESSAGES.NOT_FOUND }
+  return run([`/admin/orders/${orderId}`, '/admin'], async () => {
+    await processRefund(refundId, staff, { as: kind.data })
+    return kind.data === 'CREDIT' ? "Given as store credit. It's on the customer's account now." : 'Refund made.'
   })
 }
 

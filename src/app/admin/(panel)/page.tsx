@@ -3,7 +3,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { redirect } from 'next/navigation'
-import { AlertTriangle, CalendarDays, Inbox, Mail, MessageCircleWarning, Palette, Plus, Wallet } from 'lucide-react'
+import { AlertTriangle, CalendarDays, HandCoins, Inbox, Mail, MessageCircleWarning, Palette, Plus, Wallet } from 'lucide-react'
 import { LinkButton } from '@/components/ui/Button'
 import { Card, CardBody } from '@/components/ui/Card'
 import { APPOINTMENT_LABELS } from '@/lib/appointment-labels'
@@ -111,6 +111,35 @@ export default async function AdminHome() {
             </>
           )}
         </Panel>
+        {staff.role === 'OWNER' && (
+          <Panel
+            title="Refunds to make"
+            icon={<HandCoins className="h-5 w-5" aria-hidden />}
+            count={d.refundsToMake.length}
+            href={d.refundsToMake[0]?.orderId ? `/admin/orders/${d.refundsToMake[0].orderId}` : '/admin/orders?status=CANCELLED'}
+            tone="alert"
+          >
+            {d.refundsToMake.length === 0 ? (
+              <p className="text-sm text-ink/70">Nothing to give back.</p>
+            ) : (
+              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                {d.refundsToMake.slice(0, 10).map((r) => (
+                  <li key={r.id}>
+                    {r.orderId ? (
+                      <Link href={`/admin/orders/${r.orderId}`} className="font-semibold text-emerald underline">
+                        {r.number}
+                      </Link>
+                    ) : (
+                      'No order'
+                    )}{' '}
+                    {formatINR(r.amount)}
+                    {r.status === 'FAILED' && <span className="text-maroon"> (failed)</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        )}
         <Panel title="Quote requests waiting" icon={<Inbox className="h-5 w-5" aria-hidden />} count={d.newQuotes} href="/admin/quotes" />
         <Panel title="Enquiries to answer" icon={<Mail className="h-5 w-5" aria-hidden />} count={d.newEnquiries} href="/admin/enquiries" />
         <Panel title="Fabrics running low" icon={<Palette className="h-5 w-5" aria-hidden />} count={d.lowStock.length} href="/admin/fabrics" tone="alert">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { convertForDisplay, formatINR, roundToRupee } from '@/lib/money'
+import { convertForDisplay, formatINR, roundToRupee, wholeRupeesToPaise } from '@/lib/money'
 import { normalizePhone } from '@/lib/phone'
 import { addDays, diffDays, isCalendarDate, istDate, istStartOfDay } from '@/lib/dates'
 import { financialYear, formatInvoiceNumber } from '@/lib/domain/invoice-number'
@@ -15,6 +15,14 @@ describe('money', () => {
     expect(roundToRupee(1066625)).toBe(1066600)
     expect(roundToRupee(1066650)).toBe(1066700)
     expect(roundToRupee(100)).toBe(100)
+  })
+
+  it('reads an amount typed at the counter only as whole rupees', () => {
+    expect(wholeRupeesToPaise('4000')).toBe(400000)
+    expect(wholeRupeesToPaise(' 12500 ')).toBe(1250000)
+    for (const bad of ['4000.50', '4000.0', '', '0', '-5', 'abc', '1e5', '4,000', null]) {
+      expect(wholeRupeesToPaise(bad), String(bad)).toBeNull()
+    }
   })
 
   it('shows a rough foreign-currency price from the rates staff set', () => {

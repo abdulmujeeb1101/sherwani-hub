@@ -8,6 +8,9 @@ export type PolicySlug = (typeof POLICY_SLUGS)[number]
 
 export type PolicyPage = { title: string; intro: string; sections: { heading: string; paragraphs: string[] }[] }
 
+/** Online orders whose advance isn't paid within this many hours are cancelled by a job (the Terms say so). */
+export const UNPAID_ORDER_HOURS = 48
+
 const TBC = '[to be confirmed]'
 
 const CANCEL_STAGE: Record<Settings['policies']['freeCancelBefore'], string> = {
@@ -83,6 +86,7 @@ export function policyPage(slug: string, s: Settings): PolicyPage | null {
             heading: 'Prices and payment',
             paragraphs: [
               `Prices are in Indian rupees and include GST. You pay an advance of ${advance} (at least ${formatINR(s.payments.minAdvance)}) to place the order, and the rest when your outfit is ready, before pickup or dispatch.`,
+              `An order placed online whose advance is not paid within ${UNPAID_ORDER_HOURS} hours is cancelled, and any store credit used on it comes back to you.`,
               'The price shown when you order is the price you pay. If you change the design before cutting, the price is updated and the difference is paid or credited.',
             ],
           },

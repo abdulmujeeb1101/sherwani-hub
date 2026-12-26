@@ -17,6 +17,18 @@ export function roundToRupee(paise: number): number {
   return Math.round(paise / 100) * 100
 }
 
+/**
+ * An amount staff typed in rupees, as paise, only if it is a whole number of rupees above zero
+ * ("4000" → 400000). Anything else ("4000.50", "4,000", "", "-5") is null, so a typo is refused
+ * instead of being rounded into a different amount.
+ */
+export function wholeRupeesToPaise(value: FormDataEntryValue | null): number | null {
+  const text = typeof value === 'string' ? value.trim() : ''
+  if (!/^\d{1,9}$/.test(text)) return null
+  const rupees = Number(text)
+  return rupees > 0 ? rupees * 100 : null
+}
+
 export type DisplayCurrency = 'USD' | 'GBP' | 'AED' | 'CAD' | 'EUR'
 export const DISPLAY_CURRENCIES: DisplayCurrency[] = ['USD', 'GBP', 'AED', 'CAD', 'EUR']
 

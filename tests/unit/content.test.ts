@@ -19,6 +19,10 @@ describe('policy pages', () => {
     expect(JSON.stringify(policyPage('grievance-officer', settings))).toContain('[to be confirmed]')
     expect(policyPage('nope', settings)).toBeNull()
   })
+
+  it('the terms say an order whose advance is not paid within 48 hours is cancelled', () => {
+    expect(JSON.stringify(policyPage('terms', settings))).toMatch(/not paid within 48 hours[^"]*cancelled/)
+  })
 })
 
 describe('analyticsToLoad', () => {

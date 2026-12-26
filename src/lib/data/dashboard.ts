@@ -22,7 +22,7 @@ const itemSelect = {
 
 export async function dashboard(now = new Date()) {
   const today = istDate(now)
-  const [todayAppointments, dueThisWeek, late, balances, newQuotes, newEnquiries, lowStock, failedMessages] = await Promise.all([
+  const [todayAppointments, dueThisWeek, late, balances, newQuotes, newEnquiries, lowStock, failedMessages, refunds] = await Promise.all([
     db.appointment.findMany({
       where: { status: 'BOOKED', startsAt: { gte: istStartOfDay(today), lt: istStartOfDay(addDays(today, 1)) } },
       orderBy: { startsAt: 'asc' },
@@ -49,6 +49,14 @@ export async function dashboard(now = new Date()) {
     db.enquiry.count({ where: { status: 'NEW' } }),
     lowStockFabrics(),
     db.notification.count({ where: { status: 'FAILED' } }),
+    // Money to give back that waits for the owner: lined up at a cancellation, paid when nothing
+    // was owed, or failed at Razorpay.
+    db.refund.findMany({
+      where: { status: { in: ['CREATED', 'FAILED'] } },
+      orderBy: { createdAt: 'asc' },
+      take: 50,
+      select: { id: true, amount: true, status: true, payment: { select: { method: true, order: { select: { id: true, number: true } } } } },
+    }),
   ])
   const flatten = (i: (typeof late)[number]) => ({ ...i, number: i.order.number, dueDate: i.dueDate ? i.dueDate.toISOString().slice(0, 10) : null })
   return {
@@ -60,5 +68,13 @@ export async function dashboard(now = new Date()) {
     newEnquiries,
     lowStock,
     failedMessages,
+    refundsToMake: refunds.map((r) => ({
+      id: r.id,
+      amount: r.amount,
+      status: r.status,
+      method: r.payment.method,
+      orderId: r.payment.order?.id ?? null,
+      number: r.payment.order?.number ?? null,
+    })),
   }
 }

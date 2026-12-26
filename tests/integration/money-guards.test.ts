@@ -5,8 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Stage, StaffUser } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
 import { saveAddress } from '@/lib/data/account'
-import { cancelOrder, processRefund, recordOfflinePayment, sendBalanceLink, setTracking } from '@/lib/data/admin-orders'
+import { cancelOrder, getOrderForStaff, processRefund, recordOfflinePayment, sendBalanceLink, setTracking } from '@/lib/data/admin-orders'
 import { expirePendingOrders, placeOrder, type CheckoutInput } from '@/lib/data/checkout'
+import { dashboard } from '@/lib/data/dashboard'
 import { activeLoad } from '@/lib/data/load'
 import { balancePaymentLink, markPaymentPaid } from '@/lib/data/payments'
 import { moveStage } from '@/lib/data/production'
@@ -99,6 +100,23 @@ describe('refunds staff can finish', () => {
     expect(await db.refund.findUniqueOrThrow({ where: { id: refund.id } })).toMatchObject({ status: 'PROCESSED', staffId: owner.id })
     expect(await db.creditLedger.findFirstOrThrow({ where: { customerId: customer.id, orderId: order.id } })).toMatchObject({ amount: 1000000, reason: 'REFUND_AS_CREDIT' })
     await expect(processRefund(refund.id, owner, { as: 'REFUND' })).rejects.toMatchObject({ code: 'ALREADY_DONE' })
+  })
+
+  it('waiting refunds show on the order page and the dashboard until the owner finishes them', async () => {
+    const { order } = await paidOrder()
+    const link = await sendBalanceLink(order.id, sales)
+    await recordOfflinePayment(order.id, { method: 'CASH', amount: 1000000 }, sales)
+    await markPaymentPaid(link.paymentId, razorpay(1000000))
+    const refund = await db.refund.findFirstOrThrow({ where: { paymentId: link.paymentId } })
+
+    const page = await getOrderForStaff(order.id)
+    expect(page?.payments.flatMap((p) => p.refunds.map((r) => r.id))).toContain(refund.id)
+    expect((await dashboard()).refundsToMake).toContainEqual(
+      expect.objectContaining({ id: refund.id, amount: 1000000, status: 'CREATED', orderId: order.id, number: order.number, method: 'RAZORPAY' }),
+    )
+
+    await processRefund(refund.id, owner, { as: 'REFUND' })
+    expect((await dashboard()).refundsToMake.map((r) => r.id)).not.toContain(refund.id)
   })
 
   it('retries a refund that failed, and records cash handed back', async () => {

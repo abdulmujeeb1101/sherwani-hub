@@ -94,7 +94,7 @@ export function getOrderForStaff(id: string) {
         include: { stageEvents: { orderBy: { createdAt: 'desc' }, take: 5, include: { staff: { select: { name: true } } } } },
       },
       lines: true,
-      payments: { orderBy: { createdAt: 'asc' } },
+      payments: { orderBy: { createdAt: 'asc' }, include: { refunds: { orderBy: { createdAt: 'asc' } } } },
       invoices: { orderBy: { issuedAt: 'asc' }, select: { id: true, kind: true, number: true, issuedAt: true } },
     },
   })

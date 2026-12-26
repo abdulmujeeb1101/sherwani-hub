@@ -15,6 +15,7 @@ import type { TaxContext } from '@/lib/domain/gst'
 import { computeOrderTotals, type OrderTotals } from '@/lib/domain/totals'
 import type { EmbroideryLevel, GarmentType } from '@/lib/domain/types'
 import { paymentProvider } from '@/lib/integrations/payments'
+import { UNPAID_ORDER_HOURS } from '@/lib/policies'
 import { getSettings } from '@/lib/settings'
 import type { Settings } from '@/lib/settings-schema'
 
@@ -388,9 +389,6 @@ async function createOrder(tx: Tx, customerId: string, input: CheckoutInput, p: 
   if (opts.fromCart) await tx.cartItem.deleteMany({ where: { id: { in: p.items.map((i) => i.id) } } })
   return { ok: true, orderId: order.id, number, paymentId: payment?.id ?? null, amountDue }
 }
-
-/** Online orders not paid within this many hours are cancelled (the Terms say so). */
-export const UNPAID_ORDER_HOURS = 48
 
 /**
  * The job that cancels online orders whose advance was never paid, so they don't hold coupon uses

@@ -10,6 +10,7 @@ import {
   moveAlterationAction,
   priceAlterationAction,
   markDeliveredAction,
+  processRefundAction,
   recordPaymentAction,
   sendBalanceLinkAction,
   setTrackingAction,
@@ -44,6 +45,13 @@ const METHOD_LABELS: Record<string, string> = {
   GIFT_CARD: 'Gift card',
   STORE_CREDIT: 'Store credit',
 }
+/** Payments that go back through the payment provider; the rest are handed back at the shop. */
+const ONLINE_METHODS = new Set(['RAZORPAY', 'TEST'])
+const REFUND_LABELS = {
+  CREATED: { label: 'to give back', tone: 'gold' },
+  FAILED: { label: 'failed: try again', tone: 'maroon' },
+  PROCESSED: { label: 'done', tone: 'emerald' },
+} as const
 const FULFILMENT_LABELS = { PICKUP: 'Collect from the shop', COURIER_IN: 'Courier in India', COURIER_INTL: 'Courier abroad' } as const
 const MEASUREMENT_LABELS = {
   PENDING: 'Measurements needed',
@@ -62,12 +70,14 @@ export default async function OrderPage({ params }: PageProps<'/admin/orders/[id
   if (!order) notFound()
   const [alterations, changes] = await Promise.all([alterationsForOrder(order.id), orderChanges(order.id)])
 
-  const balance = Math.max(0, order.total - order.amountPaid)
+  // A cancelled order owes nothing (what goes back is listed under "Money to give back").
+  const balance = order.status === 'CANCELLED' ? 0 : Math.max(0, order.total - order.amountPaid)
   const open = order.status !== 'CANCELLED' && order.status !== 'DELIVERED' && order.status !== 'COMPLETED'
   const made = order.items.filter((i) => i.stage !== null)
   const allReady = made.length > 0 && made.every((i) => i.stage === 'READY' || i.stage === 'DELIVERED') && made.some((i) => i.stage === 'READY')
   const address = order.address as StoredAddress | null
   const isOwner = staff.role === 'OWNER'
+  const refunds = order.payments.flatMap((p) => p.refunds.map((r) => ({ ...r, method: p.method })))
 
   return (
     <div className="flex flex-col gap-6">
@@ -245,8 +255,12 @@ export default async function OrderPage({ params }: PageProps<'/admin/orders/[id
                   <dd className="mt-2 text-right font-semibold">{formatINR(order.total)}</dd>
                   <dt>Paid</dt>
                   <dd className="text-right">{formatINR(order.amountPaid)}</dd>
-                  <dt className={balance > 0 ? 'font-semibold text-maroon' : ''}>Balance</dt>
-                  <dd className={balance > 0 ? 'text-right font-semibold text-maroon' : 'text-right'}>{formatINR(balance)}</dd>
+                  {order.status !== 'CANCELLED' && (
+                    <>
+                      <dt className={balance > 0 ? 'font-semibold text-maroon' : ''}>Balance</dt>
+                      <dd className={balance > 0 ? 'text-right font-semibold text-maroon' : 'text-right'}>{formatINR(balance)}</dd>
+                    </>
+                  )}
                 </dl>
                 {order.payments.length > 0 && (
                   <ul className="mt-4 flex flex-col gap-1 border-t border-ink/10 pt-3 text-sm text-ink/75">
@@ -261,6 +275,42 @@ export default async function OrderPage({ params }: PageProps<'/admin/orders/[id
                       </li>
                     ))}
                   </ul>
+                )}
+                {refunds.length > 0 && (
+                  <div className="mt-4 border-t border-ink/10 pt-3">
+                    <h3 className="mb-2 text-base font-semibold">Money to give back</h3>
+                    <ul className="flex flex-col gap-3 text-sm">
+                      {refunds.map((r) => (
+                        <li key={r.id} className="flex flex-col gap-2">
+                          <div className="flex justify-between gap-4">
+                            <span className="text-ink/75">
+                              {timeFmt.format(r.createdAt)} · paid by {(METHOD_LABELS[r.method] ?? r.method).toLowerCase()} · {r.reason}
+                            </span>
+                            <span className="flex shrink-0 items-center gap-2 font-semibold">
+                              {formatINR(r.amount)} <Badge tone={REFUND_LABELS[r.status].tone}>{REFUND_LABELS[r.status].label}</Badge>
+                            </span>
+                          </div>
+                          {r.status !== 'PROCESSED' &&
+                            (isOwner ? (
+                              <div className="flex flex-wrap items-start gap-2">
+                                <ActionForm action={processRefundAction.bind(null, order.id, r.id, 'REFUND')}>
+                                  <SubmitButton pendingLabel="Saving…">
+                                    {ONLINE_METHODS.has(r.method) ? `Refund ${formatINR(r.amount)} online` : `Mark ${formatINR(r.amount)} as given back`}
+                                  </SubmitButton>
+                                </ActionForm>
+                                <ActionForm action={processRefundAction.bind(null, order.id, r.id, 'CREDIT')}>
+                                  <SubmitButton variant="outline" pendingLabel="Saving…">
+                                    Give as store credit
+                                  </SubmitButton>
+                                </ActionForm>
+                              </div>
+                            ) : (
+                              <p className="text-ink/70">Waiting for the owner to give this back.</p>
+                            ))}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
                 {order.invoices.length > 0 && (
                   <ul className="mt-4 flex flex-wrap gap-2 border-t border-ink/10 pt-3 text-sm">
@@ -327,7 +377,17 @@ export default async function OrderPage({ params }: PageProps<'/admin/orders/[id
                       { value: 'CARD_COUNTER', label: 'Card at the shop' },
                     ]}
                   />
-                  <Input label="Amount (₹)" name="rupees" type="number" inputMode="decimal" min={1} step="0.01" max={balance / 100} defaultValue={balance / 100} required />
+                  <Input
+                    label="Amount (₹, whole rupees)"
+                    name="rupees"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    step="1"
+                    max={Math.floor(balance / 100)}
+                    defaultValue={Math.floor(balance / 100)}
+                    required
+                  />
                   <SubmitButton pendingLabel="Saving…">Record payment</SubmitButton>
                 </ActionForm>
                 <ActionForm action={sendBalanceLinkAction.bind(null, order.id)} className="mt-4 border-t border-ink/10 pt-4">
@@ -345,6 +405,13 @@ export default async function OrderPage({ params }: PageProps<'/admin/orders/[id
                   <Input label="Courier" name="courierName" maxLength={60} required />
                   <Input label="Tracking number" name="trackingNumber" maxLength={60} required />
                   <Input label="Tracking link (optional)" name="trackingUrl" type="url" maxLength={300} />
+                  {balance > 0 && isOwner && (
+                    <>
+                      <Checkbox name="override" label={`Send with ${formatINR(balance)} still due`} />
+                      <Textarea label="Reason" name="reason" rows={2} maxLength={500} />
+                    </>
+                  )}
+                  {balance > 0 && !isOwner && <p className="text-sm text-maroon">{formatINR(balance)} is still due. Take the payment before sending.</p>}
                   <SubmitButton pendingLabel="Saving…">Mark as dispatched</SubmitButton>
                 </ActionForm>
               </CardBody>
