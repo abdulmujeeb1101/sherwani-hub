@@ -174,6 +174,22 @@ describe('deleteMyAccount', () => {
     const queued = await db.notification.create({
       data: { channel: 'WHATSAPP', to: customer.phone, template: 'BALANCE_LINK', vars: { number: order.number }, body: 'Pay here', customerId: customer.id, status: 'PENDING' },
     })
+    // A failed one could otherwise be sent again by staff ("Retry"), with nothing left to fill it in.
+    const failed = await db.notification.create({
+      data: { channel: 'WHATSAPP', to: customer.phone, template: 'DELIVERED', vars: { number: order.number }, body: 'Delivered', customerId: customer.id, status: 'FAILED' },
+    })
+    const visit = await db.appointment.create({
+      data: {
+        customerId: customer.id,
+        name: 'Ravi Kumar',
+        phone: customer.phone,
+        type: 'HOME_VISIT',
+        startsAt: new Date(Date.now() - 7 * 86400_000),
+        endsAt: new Date(Date.now() - 7 * 86400_000 + 1800_000),
+        address: { line1: '4 Lake View', city: 'Hyderabad', pincode: '500001' },
+        status: 'DONE',
+      },
+    })
     await db.otpCode.create({ data: { phone: customer.phone, purpose: 'LOGIN', codeHash: 'x', expiresAt: new Date(Date.now() + 60_000) } })
 
     expect(await deleteMyAccount(customer.id)).toEqual({ ok: true })
@@ -182,6 +198,9 @@ describe('deleteMyAccount', () => {
     expect(await db.notification.count({ where: { to: customer.phone } })).toBe(0)
     expect(await db.notification.findUniqueOrThrow({ where: { id: update.id } })).toMatchObject({ to: 'deleted', body: '', vars: {} })
     expect(await db.notification.findUniqueOrThrow({ where: { id: queued.id } })).toMatchObject({ status: 'SKIPPED' })
+    expect(await db.notification.findUniqueOrThrow({ where: { id: failed.id } })).toMatchObject({ status: 'SKIPPED' })
+    // The home-visit address goes too (appointments are kept, without personal details).
+    expect(await db.appointment.findUniqueOrThrow({ where: { id: visit.id } })).toMatchObject({ address: null, name: 'Deleted customer', phone: 'deleted' })
     const kept = await db.order.findUniqueOrThrow({ where: { id: order.id } })
     expect(kept.address).toMatchObject({ city: 'Pune', postalCode: '411001' })
     expect(JSON.stringify(kept.address)).not.toContain(customer.phone)

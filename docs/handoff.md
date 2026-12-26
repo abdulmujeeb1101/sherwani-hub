@@ -4,7 +4,9 @@ Start here next time. Say to Claude: **"Continue Sherwani Hub from docs/handoff.
 
 ## Where things stand
 
-- **Round 1 (core) is in progress: 29 of 31 tasks done.** Scope: `docs/plan.md`, section "Round 1 (core) scope".
+- **Round 1 (core) is built: all 31 tasks done** (Tasks 33 and 34 finished on 2026-12-26). Scope: `docs/plan.md`,
+  section "Round 1 (core) scope". Still open: Lighthouse scores (the `lighthouse` package needs the user's OK),
+  pushing the laptop's commits to GitHub, and the go-live items below.
 - **Mode:** Claude builds the tasks itself (no helper per task), tests first, one full review at the end.
 - **Where (since 2026-12-26):** the laptop copy `C:\Users\abdul.mohd\Desktop\sherwani-hub-github`, a clone of the
   user's GitHub repo (branch `main`). Commits made here are **not pushed yet** (the laptop has no GitHub write key;
@@ -19,8 +21,11 @@ Start here next time. Say to Claude: **"Continue Sherwani Hub from docs/handoff.
 - **Review fixes: all done** (part 4 on 2026-12-26: messages and SMS templates, tailor assignment and trial dates, stage clips,
   shop measurements kept, option extra days and quote making days in the ready date, quote embroidery, unused settings
   removed, closed dates, search without blog links, safer sample removal; `npm run dev` now applies new migrations).
-- **Next:** Task 33's browser journeys (the test browser is already on the laptop), then the final checks (full suites,
-  a production build including the owner 2-step page), then the whole-project review.
+- **Final review of the 2026-12-26 changes:** done by a fresh reviewer; its fixes are in (setup never re-adds samples to
+  a database in use, `npm run db:migrate`, `npm run staff:reset-2step`, video byte ranges for Safari, style making days
+  in ready dates, short SMS variables, deletion and worker fixes). Seven small points wait in `.sdd/progress.md`
+  ("Final: minor (deferred)").
+- **Next:** the user's decisions under "Open questions" (push, Lighthouse), then round 2 or going live.
 
 ### Done and verified
 
@@ -45,29 +50,34 @@ Start here next time. Say to Claude: **"Continue Sherwani Hub from docs/handoff.
 | 29 | Dashboard, settings, staff + 2-step sign-in, audit log, messages outbox, customers | unit + database tests, page check per role |
 | 31 | About, FAQ, contact + enquiry form, 6 policy pages, sitemap, robots, analytics with consent | unit + database tests, page check |
 | 32 | Startup `.env` check, security headers with analytics hosts, error and not-found pages | unit tests, production build + header check |
+| 33 | Browser journeys: a customer designs, orders and pays; the owner takes it to cutting | `npm run e2e` 2 passed |
+| 34 | README, architecture guide, final checks, whole-project review and its fixes | all checks below |
 
-Last full run (2026-12-19): **192 unit tests and 206 database tests passing**; typecheck and lint clean
-with no warnings; the production build passes on Linux (2026-12-19). Screenshots are in `.sdd/shots/`. Every decision is a "Ruling" line in
+Last full run (2026-12-26, on the laptop): **216 unit tests and 247 database tests passing**, browser journeys 2/2,
+typecheck and lint clean with no warnings, production build passes on Windows; a production trial showed the owner
+2-step setup working end to end. Screenshots are in `.sdd/shots/`. Every decision is a "Ruling" line in
 `.sdd/progress.md`.
 
 ## Next steps, in order
 
-1. **Task 33:** end-to-end journeys (Playwright; needs the test browser, about 750 MB in `.cache/`, which waits for your OK).
-2. Then: **34** (round-1 parts only), then the final
-   whole-project review on the most capable model.
+1. The user's decisions under "Open questions" below (push to GitHub; Lighthouse).
+2. Round 2 (wedding parties, gift cards, swatch kits, points, the AI extras, blog) — or the go-live items below.
 
 After each task, add a row to `docs/project-log.md` and a line to `.sdd/progress.md`, then commit.
 Hooks in `.claude/settings.json` check every turn (typecheck, lint, unit tests).
 
 ## How to resume (commands)
 
-Run these from `~/abdul_workspace/sherwani-hub`:
+Run these from the project folder (on the laptop: `C:\Users\abdul.mohd\Desktop\sherwani-hub-github`):
 
 ```
-npm run dev             (database + website + worker; open http://localhost:3000)
+npm run dev             (database + website + worker; applies new migrations; open http://localhost:3000)
 npm run db:start        (database only, keep this window open)
 npm test                (unit tests)
 npm run test:int        (database tests; starts the database if needed)
+npm run e2e             (browser journeys; uses or starts npm run dev)
+npm run db:migrate      (apply new database changes only — the step for the live server)
+npm run staff:reset-2step -- <email>   (server only: a lost 2-step phone)
 ```
 
 Demo sign-ins (development only; the code is shown on screen): customers +12025550101 to +12025550104;
@@ -109,7 +119,12 @@ staff owner@/sales@/tailor@sherwanihub.local with the passwords in `.env` (DEMO_
 
 ## Open questions for the user
 
-0. Install the project's test browser on the server (`npm run e2e:install`: Chromium plus its headless shell into `.cache/ms-playwright`; it was 744 MB on the laptop)? Task 33's browser journeys and page screenshots need it. Delete `.cache/ms-playwright` to remove it.
-
-1. Delete the small items tools created outside this folder? They're listed in `docs/project-log.md`, section 1: about 20 MB of Prisma cache, a tiny Vitest file, an empty Next.js folder, and a 52-byte Prisma file. They're harmless if left.
-2. Later, at Task 34: install `lighthouse` to measure site speed scores? It's not in the approved list.
+1. **Push the laptop's commits to GitHub?** About 15 commits from 2026-12-26 are only on the laptop. Pushing needs your
+   GitHub sign-in on this laptop (Git Credential Manager will ask). Until then the server copy and GitHub are behind.
+2. **Install `lighthouse`** (not in the approved list) to measure the speed and accessibility scores the design sets
+   (performance 85+, accessibility 95+, SEO 95+)? It would go into this folder's `node_modules`.
+3. The small tool items outside this folder (an empty Prisma folder, Vitest's 37-byte token, an empty Next.js
+   folder) come back on every run; they're harmless (project-log section 1).
+4. The dev database has test data from checks: orders SH-2026-00001…00004 ("Page check (test)"), "Browser Test
+   Customer" orders, a switched-off "Temp owner (2-step check)" account, the demo tailor given SH-DEMO-0002, the
+   demo quote answered. Keep, or reset the dev database (delete `.data/` and run `npm run setup`)?

@@ -26,7 +26,8 @@ const MESSAGES: Record<StaffErrorCode, string> = {
   LAST_OWNER: 'The shop needs at least one active owner.',
   WRONG_CODE: "That code isn't right. Check the time on your phone and try the newest code.",
   WRONG_PASSWORD: 'Your current password is not right.',
-  TWO_STEP_REQUIRED: 'Owners must keep 2-step sign-in on. To move it to a new phone, ask another owner to switch it off for you.',
+  TWO_STEP_REQUIRED:
+    'Owners must keep 2-step sign-in on. To move it to a new phone, use "Switch off 2-step (lost phone)" on your own row on the Staff page, then set it up again.',
 }
 
 const done = (ok: string): ActionState => {

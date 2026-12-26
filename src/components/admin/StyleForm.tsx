@@ -47,7 +47,7 @@ export function StyleForm({ style, garmentType, groups, fabrics }: { style: Styl
           min={1}
           max={180}
           defaultValue={style?.makingDaysOverride ?? undefined}
-          hint="Only if this style takes longer than usual."
+          hint="Only if this style takes longer than usual: the days it takes as designed. Ready dates use it (more or less embroidery still changes them)."
         />
       </div>
       <Select

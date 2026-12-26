@@ -140,6 +140,31 @@ describe('routes', () => {
     expect((await ask(null)).status).toBe(404)
   })
 
+  it('GET /api/files/[id] answers byte ranges, which Safari needs to play a stage clip', async () => {
+    const a = await signedIn()
+    const file = await saveUpload(await jpeg(), { filename: 'r.jpg', visibility: 'PRIVATE', allow: 'image', customerId: a.customer.id })
+    const size = (await readFile(storagePath(file))).length
+    const ask = (range?: string) =>
+      getPrivate(new NextRequest(`http://localhost/api/files/${file.id}`, { headers: { cookie: a.cookie, ...(range ? { range } : {}) } }), {
+        params: Promise.resolve({ id: file.id }),
+      })
+
+    const whole = await ask()
+    expect(whole.headers.get('accept-ranges')).toBe('bytes')
+    expect(whole.headers.get('content-length')).toBe(String(size))
+
+    const first = await ask('bytes=0-1')
+    expect(first.status).toBe(206)
+    expect(first.headers.get('content-range')).toBe(`bytes 0-1/${size}`)
+    expect(first.headers.get('content-length')).toBe('2')
+    expect((await first.arrayBuffer()).byteLength).toBe(2)
+
+    const tail = await ask('bytes=-10')
+    expect(tail.headers.get('content-range')).toBe(`bytes ${size - 10}-${size - 1}/${size}`)
+    expect((await ask(`bytes=${size - 4}-`)).headers.get('content-range')).toBe(`bytes ${size - 4}-${size - 1}/${size}`)
+    expect((await ask(`bytes=${size + 5}-`)).status).toBe(416)
+  })
+
   it('GET /media serves public files, cached for a year, and never private ones', async () => {
     const pub = await saveUpload(await jpeg(), { filename: 'p.jpg', visibility: 'PUBLIC', allow: 'image' })
     const priv = await saveUpload(await jpeg(), { filename: 'q.jpg', visibility: 'PRIVATE', allow: 'image' })
@@ -149,6 +174,11 @@ describe('routes', () => {
     const ok = await media(pub.key)
     expect(ok.status).toBe(200)
     expect(ok.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+    expect(ok.headers.get('accept-ranges')).toBe('bytes')
+    const part = await getMedia(new NextRequest(`http://localhost/media/${pub.key}`, { headers: { range: 'bytes=0-3' } }), {
+      params: Promise.resolve({ path: pub.key.split('/') }),
+    })
+    expect(part.status).toBe(206)
     expect((await media(priv.key)).status).toBe(404)
     expect((await media('../../.env')).status).toBe(404)
   })

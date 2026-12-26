@@ -3,7 +3,7 @@
 import { rm } from 'node:fs/promises'
 import { cache } from 'react'
 import { z } from 'zod'
-import type { Address, ConsentKind, MeasurementProfile, Prisma } from '@/generated/prisma/client'
+import { Prisma, type Address, type ConsentKind, type MeasurementProfile } from '@/generated/prisma/client'
 import { db } from '@/lib/db'
 import {
   MEASUREMENT_RANGES,
@@ -380,7 +380,8 @@ export async function deleteMyAccount(customerId: string): Promise<DeleteAccount
     // Ones still waiting are not sent any more.
     const contacts = [me?.phone, me?.email].filter((c): c is string => Boolean(c))
     const theirs = { OR: [{ customerId }, { to: { in: contacts } }] }
-    await tx.notification.updateMany({ where: { ...theirs, status: 'PENDING' }, data: { status: 'SKIPPED', error: 'Account deleted' } })
+    // Waiting and failed ones are never sent (a failed one could be retried by staff).
+    await tx.notification.updateMany({ where: { ...theirs, status: { in: ['PENDING', 'FAILED'] } }, data: { status: 'SKIPPED', error: 'Account deleted' } })
     await tx.notification.updateMany({ where: theirs, data: { to: 'deleted', body: '', vars: {} } })
     if (me) await tx.otpCode.deleteMany({ where: { phone: me.phone } })
     for (const order of await tx.order.findMany({ where: { customerId }, select: { id: true, address: true } })) {
@@ -401,7 +402,7 @@ export async function deleteMyAccount(customerId: string): Promise<DeleteAccount
       where: { customerId, status: 'BOOKED', startsAt: { gt: new Date() } },
       data: { status: 'CANCELLED' },
     })
-    await tx.appointment.updateMany({ where: { customerId }, data: { name: 'Deleted customer', phone: 'deleted', notes: null } })
+    await tx.appointment.updateMany({ where: { customerId }, data: { name: 'Deleted customer', phone: 'deleted', notes: null, address: Prisma.DbNull } })
     await tx.customer.update({
       where: { id: customerId },
       data: {

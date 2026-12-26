@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { db } from '@/lib/db'
 import { addItem } from '@/lib/data/cart'
-import { selectedValues } from '@/lib/data/catalog'
+import { getStyle, selectedValues } from '@/lib/data/catalog'
 import { activeLoad } from '@/lib/data/load'
 import { getSavedDesign, loadStudioCatalog, quoteDesign, saveDesignFor, type QuoteDesignOptions } from '@/lib/data/studio'
 import { addDays, istDate } from '@/lib/dates'
@@ -149,6 +149,26 @@ describe('quoteDesign deadline', () => {
       expect(after.deadline!.makingDays).toBe(before.deadline!.makingDays + 5)
     } finally {
       await db.optionValue.update({ where: { id: value.id }, data: { extraDays: value.extraDays } })
+    }
+  })
+
+  it("uses the style's own making days, so the studio agrees with the style page", async () => {
+    const style = await db.style.findUniqueOrThrow({ where: { slug: 'emerald-zardosi-sherwani' } })
+    await db.style.update({ where: { id: style.id }, data: { makingDaysOverride: 40 } })
+    try {
+      expect((await getStyle('emerald-zardosi-sherwani'))?.makingDays).toBe(40)
+      const d = await styleDesign('emerald-zardosi-sherwani')
+      const q = await quoteDesign(d, { eventDate: daysFromToday(120) })
+      if (!q.ok) throw new Error('expected a price')
+      expect(q.deadline!.makingDays).toBe(40 + q.extraDays)
+      // Lighter embroidery than the style's own takes the usual difference off.
+      const { deadline } = await getSettings()
+      const plain = await quoteDesign({ ...d, options: { ...d.options, embroidery_level: 'NONE' } }, { eventDate: daysFromToday(120) })
+      if (!plain.ok) throw new Error('expected a price')
+      const level = d.options.embroidery_level as keyof typeof deadline.embroideryExtraDays
+      expect(plain.deadline!.makingDays).toBe(Math.max(1, 40 - deadline.embroideryExtraDays[level] + plain.extraDays))
+    } finally {
+      await db.style.update({ where: { id: style.id }, data: { makingDaysOverride: style.makingDaysOverride } })
     }
   })
 

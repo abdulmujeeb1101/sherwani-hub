@@ -76,7 +76,12 @@ const COURIER: Record<Fulfilment, 'NONE' | 'IN' | 'INTL'> = { PICKUP: 'NONE', CO
 function deadlineItem(item: PricedCartItem): DeadlineItem | null {
   if (item.makingDays !== null) return { makingDays: item.makingDays }
   if (!item.garmentType) return null
-  return { garmentType: item.garmentType, embroideryLevel: item.design ? embroideryLevelOf(item.design) : 'NONE', extraDays: item.extraDays }
+  return {
+    garmentType: item.garmentType,
+    embroideryLevel: item.design ? embroideryLevelOf(item.design) : 'NONE',
+    extraDays: item.extraDays,
+    ...(item.baseDays === null ? {} : { baseDays: item.baseDays }),
+  }
 }
 
 type Prepared = {

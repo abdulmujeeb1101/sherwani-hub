@@ -48,7 +48,10 @@ export default async function AccountPage() {
             {setup ? (
               <TwoStepSetup setup={setup} />
             ) : mustKeep ? (
-              <p className="text-sm text-ink/80">Owners must keep 2-step sign-in on. To move it to a new phone, ask another owner to switch it off for you.</p>
+              <p className="text-sm text-ink/80">
+                Owners must keep 2-step sign-in on. To move it to a new phone, press &quot;Switch off 2-step (lost phone)&quot; on your own row on the Staff
+                page, then set it up again. Lost your phone and can&apos;t sign in? Whoever runs the shop&apos;s server can reset it (see the README).
+              </p>
             ) : (
               <ActionForm action={disableTotpAction} className="max-w-xs">
                 <p className="text-sm text-ink/80">To switch it off, type a current code from your app.</p>

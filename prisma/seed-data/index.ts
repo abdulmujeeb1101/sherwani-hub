@@ -33,6 +33,17 @@ export type SeedOptions = {
   /** Called once per staff account created in this run, with its new random password. */
   onStaffCreated?: (email: string, password: string, role: StaffRole) => void
   log?: (message: string) => void
+  /**
+   * Leave styles, fabrics and coupons the shop has made its own (isSample = false: edited in the
+   * admin, or kept by "Remove sample content") exactly as they are. `npx prisma db seed` sets
+   * this; the tests leave it off, to put the whole sample catalogue back after changing it.
+   */
+  keepShopEdits?: boolean
+}
+
+/** True once the owner has used "Remove sample content": the seed then must not add it back. */
+export async function sampleContentRemoved(db: PrismaClient): Promise<boolean> {
+  return (await db.auditLog.count({ where: { action: 'sample.remove' } })) > 0
 }
 
 export async function seed(db: PrismaClient, opts: SeedOptions = {}): Promise<void> {
@@ -71,7 +82,10 @@ export async function seed(db: PrismaClient, opts: SeedOptions = {}): Promise<vo
   log(`Studio options: ${OPTION_GROUPS.length} groups`)
 
   // ── Fabrics and styles ──────────────────────────────────────────────────────
+  // With keepShopEdits, a row the shop made its own is skipped (only pristine samples are reset).
+  const shopOwns = async (row: Promise<{ isSample: boolean } | null>) => Boolean(opts.keepShopEdits) && (await row)?.isSample === false
   for (const fab of FABRICS) {
+    if (await shopOwns(db.fabric.findUnique({ where: { slug: fab.slug }, select: { isSample: true } }))) continue
     const fields = {
       name: fab.name,
       type: fab.type,
@@ -92,6 +106,7 @@ export async function seed(db: PrismaClient, opts: SeedOptions = {}): Promise<vo
   const fabrics = new Map((await db.fabric.findMany()).map((f) => [f.slug, f]))
 
   for (const s of STYLES) {
+    if (await shopOwns(db.style.findUnique({ where: { slug: s.slug }, select: { isSample: true } }))) continue
     const fields = {
       name: s.name,
       garmentType: s.garmentType,
@@ -148,6 +163,7 @@ export async function seed(db: PrismaClient, opts: SeedOptions = {}): Promise<vo
     })
   }
   for (const c of COUPONS) {
+    if (await shopOwns(db.coupon.findUnique({ where: { code: c.code }, select: { isSample: true } }))) continue
     await db.coupon.upsert({ where: { code: c.code }, create: { ...c, isSample: true }, update: { ...c, isSample: true } })
   }
   log('Content: FAQs, blog posts, reviews, gallery, coupons')

@@ -8,7 +8,16 @@ import { verifyStaffLogin } from '@/lib/auth/staff'
 import { saveCustomerNotes } from '@/lib/data/admin-customers'
 import { retryNotification } from '@/lib/data/admin-messages'
 import { saveSettingsSection } from '@/lib/data/admin-settings'
-import { changeOwnPassword, confirmTotp, createStaff, disableOwnTotp, setStaffActive, setStaffRole, startTotpSetup } from '@/lib/data/admin-staff'
+import {
+  changeOwnPassword,
+  confirmTotp,
+  createStaff,
+  disableOwnTotp,
+  resetTwoStepFromServer,
+  setStaffActive,
+  setStaffRole,
+  startTotpSetup,
+} from '@/lib/data/admin-staff'
 import { dashboard } from '@/lib/data/dashboard'
 import { addDays, istDate } from '@/lib/dates'
 import { seed, STAFF_EMAILS } from '../../prisma/seed-data'
@@ -113,6 +122,21 @@ describe('staff accounts', () => {
       vi.unstubAllEnvs()
     }
     expect((await db.staffUser.findUniqueOrThrow({ where: { id: r.id } })).totpSecret).toBe(secret)
+  })
+
+  it('whoever runs the server can reset a lost 2-step phone, even for the only owner', async () => {
+    const r = await createStaff(owner, { name: 'Lost phone', email: email(), role: 'OWNER' })
+    if (!r.ok) throw new Error(r.code)
+    const staff = await db.staffUser.findUniqueOrThrow({ where: { id: r.id } })
+    const { secret } = await startTotpSetup(staff)
+    await confirmTotp(staff, secret, new TOTP({ secret }).generate())
+    await createSessionRecord('STAFF', staff.id)
+
+    expect(await resetTwoStepFromServer(staff.email.toUpperCase())).toEqual({ ok: true, name: 'Lost phone' })
+    expect((await db.staffUser.findUniqueOrThrow({ where: { id: staff.id } })).totpSecret).toBeNull()
+    expect(await db.session.count({ where: { staffId: staff.id } })).toBe(0)
+    expect(await db.auditLog.count({ where: { entityId: staff.id, action: 'staff.totp_reset_server' } })).toBe(1)
+    expect(await resetTwoStepFromServer('nobody@example.com')).toEqual({ ok: false, code: 'NOT_FOUND' })
   })
 
   it('changing your password signs you out everywhere else', async () => {

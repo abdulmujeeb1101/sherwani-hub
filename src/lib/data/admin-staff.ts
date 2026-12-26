@@ -118,6 +118,22 @@ export async function resetStaffTotp(owner: StaffUser, id: string): Promise<{ ok
 }
 
 /**
+ * The way back in when the only owner has lost the phone with their 2-step codes: whoever runs the
+ * server (shell and database access) runs `npm run staff:reset-2step -- <email>`. It clears that
+ * person's 2-step codes and signs them out everywhere; they set the codes up again at next sign-in.
+ */
+export async function resetTwoStepFromServer(email: string): Promise<{ ok: true; name: string } | { ok: false; code: 'NOT_FOUND' }> {
+  const person = await db.staffUser.findUnique({ where: { email: email.trim().toLowerCase() } })
+  if (!person) return { ok: false, code: 'NOT_FOUND' }
+  await db.$transaction(async (tx) => {
+    await tx.staffUser.update({ where: { id: person.id }, data: { totpSecret: null } })
+    await tx.session.deleteMany({ where: { staffId: person.id } })
+    await tx.auditLog.create({ data: { action: 'staff.totp_reset_server', entity: 'StaffUser', entityId: person.id, after: { by: 'server command' } } })
+  })
+  return { ok: true, name: person.name }
+}
+
+/**
  * Changes one's own password and signs out every other session of that person (a password may be
  * changed because it leaked), keeping only the one making the change (`keepToken`, its cookie).
  */

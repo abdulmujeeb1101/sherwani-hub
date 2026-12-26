@@ -85,7 +85,7 @@ function addMissingSettings() {
 }
 
 async function setUpDatabase() {
-  const { ensureDatabase, isDbReachable, PORT, runPrisma, startDb, stopDb } = await import('./db.mjs')
+  const { ensureDatabase, isDbReachable, PORT, runPrisma, staffCount, startDb, stopDb } = await import('./db.mjs')
   if (await isDbReachable()) {
     console.log(`Database: already running on localhost:${PORT}.`)
   } else {
@@ -95,9 +95,14 @@ async function setUpDatabase() {
   try {
     await ensureDatabase('sherwani')
     await runPrisma(['migrate', 'deploy'], { databaseUrl: process.env.DATABASE_URL })
-    // Sample catalogue, content and demo data (safe to run again). New demo staff passwords are
-    // printed once and saved in .env.
-    await runPrisma(['db', 'seed'], { databaseUrl: process.env.DATABASE_URL })
+    // Sample catalogue, content and demo data go into a new database only (no staff yet). On a
+    // database in use, setup never brings samples back, resets prices or overwrites the shop's own
+    // changes. New demo staff passwords are printed once and saved in .env.
+    if ((await staffCount(process.env.DATABASE_URL)) === 0) {
+      await runPrisma(['db', 'seed'], { databaseUrl: process.env.DATABASE_URL })
+    } else {
+      console.log('Database already in use: changes applied, no sample data added.')
+    }
   } finally {
     // Stops the database only if this script started it.
     await stopDb()

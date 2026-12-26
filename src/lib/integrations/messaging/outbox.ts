@@ -77,8 +77,16 @@ export async function processOutbox(limit = 50, senders: Senders = defaultSender
 async function attemptSend(row: Notification, senders: Senders): Promise<Notification> {
   const template = row.template as TemplateName
   const sender = senders[row.channel]
+  let rendered: ReturnType<typeof renderTemplate>
   try {
-    const rendered = renderTemplate(template, row.vars as Record<string, string>)
+    rendered = renderTemplate(template, row.vars as Record<string, string>)
+  } catch (e) {
+    // It can never be filled in (its details were cleared, or it predates a template change):
+    // retrying or an SMS fallback can't help, so keep the reason and stop.
+    const error = `Can't be sent: ${e instanceof Error ? e.message : String(e)}`
+    return db.notification.update({ where: { id: row.id }, data: { status: 'SKIPPED', provider: sender.name, error } })
+  }
+  try {
     const { providerMessageId } = await sender.send({
       id: row.id,
       channel: row.channel,
@@ -87,6 +95,7 @@ async function attemptSend(row: Notification, senders: Senders): Promise<Notific
       body: row.body,
       subject: rendered.subject,
       whatsapp: rendered.whatsapp,
+      sms: rendered.sms,
     })
     return db.notification.update({
       where: { id: row.id },
@@ -108,16 +117,21 @@ async function attemptSend(row: Notification, senders: Senders): Promise<Notific
       where: { id: row.id },
       data: { status: 'FAILED', provider: sender.name, error },
     })
-    // An order update that never reached WhatsApp goes out once by SMS instead.
+    // An order update that never reached WhatsApp goes out once by SMS instead. A problem queueing
+    // it must not stop the worker's other messages, so it is only logged.
     if (row.channel === 'WHATSAPP' && !row.marketing) {
-      await enqueueMessage({
-        channel: 'SMS',
-        to: row.to,
-        template,
-        vars: row.vars as Record<string, string>,
-        customerId: row.customerId ?? undefined,
-        orderId: row.orderId ?? undefined,
-      })
+      try {
+        await enqueueMessage({
+          channel: 'SMS',
+          to: row.to,
+          template,
+          vars: row.vars as Record<string, string>,
+          customerId: row.customerId ?? undefined,
+          orderId: row.orderId ?? undefined,
+        })
+      } catch (fallbackError) {
+        console.error(`Could not queue the SMS fallback for message ${row.id}.`, fallbackError)
+      }
     }
     return failed
   }

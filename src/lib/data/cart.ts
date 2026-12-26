@@ -53,6 +53,8 @@ export type PricedCartItem = {
   spec: RenderSpec | null
   /** Making days the design's chosen options add. */
   extraDays: number
+  /** The style's own base days (it has its own making days); null otherwise. */
+  baseDays: number | null
   /** A quote's own making days (they replace the garment's usual ones); null for designs. */
   makingDays: number | null
   /** Gets the embroidery stage in the workshop. */
@@ -204,6 +206,7 @@ async function priceCartItem(item: CartItem, customerId: string | null, rush: bo
     styleId: null,
     spec: null,
     extraDays: 0,
+    baseDays: null,
     makingDays: null,
     hasEmbroidery: false,
     price: null,
@@ -232,6 +235,7 @@ async function priceCartItem(item: CartItem, customerId: string | null, rush: bo
       styleId: quote.styleId,
       spec: quote.spec,
       extraDays: quote.extraDays,
+      baseDays: quote.baseDays,
       hasEmbroidery: embroideryLevelOf(quote.design) !== 'NONE',
       price: quote.price,
     }

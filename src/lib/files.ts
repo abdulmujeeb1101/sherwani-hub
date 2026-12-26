@@ -47,6 +47,31 @@ export function fileUrl(file: Pick<FileRow, 'id' | 'visibility' | 'key'>): strin
   return file.visibility === 'PUBLIC' ? `/media/${file.key}` : `/api/files/${file.id}`
 }
 
+/**
+ * A stored file as a response, answering a byte-range request ("Range: bytes=0-1023") with just
+ * that part (206). Safari only plays a video from a server that does this. Several ranges at once
+ * get the whole file (allowed), and a range past the end gets 416.
+ */
+export function fileResponse(request: Request, data: Uint8Array<ArrayBuffer>, headers: Record<string, string>): Response {
+  const size = data.length
+  const base = { ...headers, 'Accept-Ranges': 'bytes' }
+  const match = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range')?.trim() ?? '')
+  if (!match || (match[1] === '' && match[2] === '')) {
+    return new Response(data, { headers: { ...base, 'Content-Length': String(size) } })
+  }
+  const [start, end] =
+    match[1] === ''
+      ? [Math.max(0, size - Number(match[2])), size - 1] // the last N bytes
+      : [Number(match[1]), match[2] === '' ? size - 1 : Math.min(Number(match[2]), size - 1)]
+  if (start > end || start >= size) {
+    return new Response(null, { status: 416, headers: { ...base, 'Content-Range': `bytes */${size}` } })
+  }
+  return new Response(data.subarray(start, end + 1), {
+    status: 206,
+    headers: { ...base, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': String(end - start + 1) },
+  })
+}
+
 export type MediaKind = 'image' | 'video'
 
 /** Stage media can be photos or short clips: pages show a clip as a video, not as a broken image. */

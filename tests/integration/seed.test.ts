@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, describe, expect, it } from 'vitest'
 import { db } from '@/lib/db'
-import { DEMO_PHONES, seed, STAFF_EMAILS } from '../../prisma/seed-data'
+import { DEMO_PHONES, sampleContentRemoved, seed, STAFF_EMAILS } from '../../prisma/seed-data'
+import { staffCount } from '../../scripts/db.mjs'
 
 afterAll(async () => {
   await db.$disconnect()
@@ -107,5 +108,33 @@ describe('seed', () => {
     const owner = await db.staffUser.findUniqueOrThrow({ where: { email: STAFF_EMAILS[0] } })
     expect(owner.role).toBe('OWNER')
     expect(owner.passwordHash).toMatch(/^\$2[aby]\$12\$/)
+  })
+})
+
+describe('the seed on a shop that is already running', () => {
+  it('with keepShopEdits, leaves styles, fabrics and coupons the shop made its own', async () => {
+    await seed(db, { log: () => {} })
+    const style = await db.style.findUniqueOrThrow({ where: { slug: 'ivory-raw-silk-sherwani' } })
+    const coupon = await db.coupon.findFirstOrThrow({ where: { isSample: true } })
+    await db.style.update({ where: { id: style.id }, data: { isSample: false, active: false, name: 'Our Ivory Sherwani' } })
+    await db.coupon.update({ where: { id: coupon.id }, data: { isSample: false, value: coupon.value + 1 } })
+    try {
+      await seed(db, { keepShopEdits: true, log: () => {} })
+      expect(await db.style.findUniqueOrThrow({ where: { id: style.id } })).toMatchObject({ isSample: false, active: false, name: 'Our Ivory Sherwani' })
+      expect(await db.coupon.findUniqueOrThrow({ where: { id: coupon.id } })).toMatchObject({ isSample: false, value: coupon.value + 1 })
+    } finally {
+      // Back to the seed's own catalogue for the other tests.
+      await seed(db, { log: () => {} })
+    }
+    expect((await db.style.findUniqueOrThrow({ where: { id: style.id } })).name).toBe(style.name)
+  })
+
+  it('knows when the owner has removed the sample content (the seed then refuses to add it back)', async () => {
+    await db.auditLog.create({ data: { action: 'sample.remove', entity: 'Shop', entityId: 'sample-content' } })
+    expect(await sampleContentRemoved(db)).toBe(true)
+  })
+
+  it('setup can tell a new database (no staff yet) from one in use', async () => {
+    expect(await staffCount(process.env.TEST_DATABASE_URL!)).toBeGreaterThan(0)
   })
 })

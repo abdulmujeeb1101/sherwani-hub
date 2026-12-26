@@ -113,6 +113,22 @@ export async function ensureDatabase(name) {
 }
 
 /**
+ * How many staff accounts the database at `databaseUrl` has (after migrating). 0 means a new
+ * database, the only kind `npm run setup` puts the sample data into.
+ * @returns {Promise<number>}
+ */
+export async function staffCount(databaseUrl) {
+  const client = new pg.Client({ connectionString: databaseUrl })
+  await client.connect()
+  try {
+    const { rows } = await client.query('SELECT count(*)::int AS n FROM "StaffUser"')
+    return rows[0].n
+  } finally {
+    await client.end()
+  }
+}
+
+/**
  * Stops the server this process started. A server started elsewhere keeps running.
  * On Windows the shutdown itself happens before this returns, so a stop handler can rely on it.
  * @returns {Promise<void>}

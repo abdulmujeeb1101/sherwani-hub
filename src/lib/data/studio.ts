@@ -42,6 +42,8 @@ export type DesignQuote =
       spec: RenderSpec
       /** Making days the chosen options add (on top of the garment and embroidery). */
       extraDays: number
+      /** The style's own base days (from its making days), in place of the garment's; null when it has none. */
+      baseDays: number | null
       /** Only when an event date was given. */
       deadline?: DeadlineResult
     }
@@ -93,12 +95,18 @@ export async function quoteDesign(input: unknown, opts: QuoteDesignOptions = {})
   })
   // Some choices take longer to make (each value's "extra days", set by staff on the Options page).
   const extraDays = values.reduce((sum, v) => sum + v.extraDays, 0)
+  // A style with its own making days (shown on its page) takes exactly that long as designed;
+  // more or less embroidery than its own adds or takes off the usual difference.
+  const baseDays =
+    style.makingDaysOverride === null
+      ? null
+      : style.makingDaysOverride - settings.deadline.embroideryExtraDays[embroideryLevelOf({ options: style.defaultOptions as DesignConfig['options'] })]
   const deadline = opts.eventDate
     ? checkDeadline(
         {
           today: istDate(new Date()),
           eventDate: opts.eventDate,
-          items: [{ garmentType: design.garmentType, embroideryLevel: embroideryLevelOf(design), extraDays }],
+          items: [{ garmentType: design.garmentType, embroideryLevel: embroideryLevelOf(design), extraDays, ...(baseDays === null ? {} : { baseDays }) }],
           courier: opts.courier ?? 'NONE',
           rush: opts.rush ?? false,
           activeLoad: await activeLoad(),
@@ -107,7 +115,7 @@ export async function quoteDesign(input: unknown, opts: QuoteDesignOptions = {})
         settings.shipping,
       )
     : undefined
-  return { ok: true, design, price, title: style.name, styleId: style.id, spec, extraDays, ...(deadline ? { deadline } : {}) }
+  return { ok: true, design, price, title: style.name, styleId: style.id, spec, extraDays, baseDays, ...(deadline ? { deadline } : {}) }
 }
 
 export type StudioValue = {

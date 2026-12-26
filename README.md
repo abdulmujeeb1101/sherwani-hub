@@ -22,14 +22,16 @@ You need Node.js (built and tested with Node 24 on Linux and Node 26 on Windows)
 `npm install`).
 
 ```
-npm run setup            makes .env with new secrets, creates the local database, applies the tables
-npm run db:start         (in a second window) start the database for the next command
-npx prisma db seed       loads the sample catalogue, demo staff, customers and orders; then stop db:start
+npm run setup            makes .env with new secrets, creates the local database, applies the tables,
+                         and (into a new database only) loads the sample catalogue, demo staff,
+                         customers and orders
 npm run dev              starts the database, the website and the background worker together
 ```
 
 Open http://localhost:3000. Press Ctrl+C to stop everything. `npm run setup` is safe to run again:
-it never changes a value already in `.env`.
+it never changes a value already in `.env`, and on a database already in use it only applies new
+database changes (it never adds the samples back or overwrites the shop's own changes).
+`npm run dev` also applies new database changes when it starts.
 
 ### Demo sign-ins (development only)
 
@@ -63,7 +65,7 @@ missing for any service you switch on.
 | Service | Stand-in | Real | Settings to fill |
 |---|---|---|---|
 | Payments | `PAYMENTS_PROVIDER=test` | `razorpay` | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`; point Razorpay's webhook at `https://<your site>/api/webhooks/razorpay` |
-| Sign-in codes by SMS | `SMS_PROVIDER=test` | `msg91` | `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` (needs DLT registration in India); optionally `MSG91_TEMPLATES` (NAME=ID list) for the order and appointment messages that should fall back to SMS when WhatsApp fails — each needs its own DLT template, with the same variables in the same order as its WhatsApp template |
+| Sign-in codes by SMS | `SMS_PROVIDER=test` | `msg91` | `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` (needs DLT registration in India); optionally `MSG91_TEMPLATES` (NAME=ID list) for the order and appointment messages that should fall back to SMS when WhatsApp fails — each needs its own DLT template with the variables in that message's `sms` list in `src/lib/integrations/messaging/templates.ts`, in that order (each at most 30 characters); write links into the template text with your whitelisted domain. A value that is too long is skipped, not sent |
 | WhatsApp messages | `WHATSAPP_PROVIDER=test` | `meta` | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` (every message in `src/lib/integrations/messaging/templates.ts` must be approved by Meta as `sh_<name>`, e.g. `sh_appointment_moved`, with its variables in `params` order) |
 | Email | `EMAIL_PROVIDER=test` | `smtp` | `SMTP_URL`, `EMAIL_FROM` |
 | Shipping | `SHIPPING_PROVIDER=manual` | (round 2) | staff type the courier and tracking number |
@@ -87,8 +89,11 @@ shows which services are live.
    before using live keys.
 6. **Staff:** change the demo staff passwords (or remove those accounts and add your own) and
    switch on 2-step sign-in for every owner (Admin → My account). In production an owner without
-   it is sent to set it up before anything else, and can't switch it off; if an owner loses their
-   phone, another owner resets it under Staff.
+   it is sent to set it up before anything else, and can't switch it off. To move it to a new
+   phone, an owner presses "Switch off 2-step (lost phone)" on their row on the Staff page and sets
+   it up again. If the only owner has lost their phone and can't sign in, whoever runs the server
+   runs `npm run staff:reset-2step -- owner@example.com` (it switches 2-step off for that account
+   and signs it out; it is set up again at the next sign-in).
 7. **Secrets:** on the server run `npm run setup` to make a new `.env`, or copy yours and replace
    `SESSION_SECRET`, `OTP_PEPPER` and `CRON_SECRET` with new 64-character values. Set `APP_URL` to
    your `https://` address. Never set `ALLOW_TEST_PROVIDERS` there.
@@ -101,9 +106,27 @@ shows which services are live.
    Serverless hosting such as Vercel needs cloud photo storage first (not built yet).
    Set `TRUSTED_PROXY_HOPS` to the number of proxies in front of the site that add the visitor's
    address to `X-Forwarded-For` (1 for nginx or Caddy alone, the default; 2 with a CDN in front),
-   so the limits on sign-in codes and forms count real visitors.
+   so the limits on sign-in codes and forms count real visitors. Your proxy must add that header
+   (nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`) and accept uploads up to
+   10 MB (nginx's default is 1 MB: `client_max_body_size 11m;`).
 9. **Backups:** back up the database every day and the `storage/` folder (customer photos,
    invoices). Test a restore once.
+
+## Updating the live site
+
+After the first setup, never run `npx prisma db seed` on the live shop (it refuses anyway once the
+sample content has been removed). To put new code live:
+
+```
+git pull                 the new code
+npm ci                   the exact package versions in package-lock.json
+npm run db:migrate       applies new database changes only: no sample data, nothing reset
+npm run build
+                         then restart `npm start` and `npm run worker` (systemd, pm2, …)
+```
+
+Back up the database first. `npm run db:migrate` is the same step `npm run setup` and `npm run dev`
+take; it never empties or resets anything.
 
 ## Removing everything
 

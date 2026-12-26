@@ -15,6 +15,8 @@ export type OutgoingMessage = {
   subject?: string
   /** For WhatsApp: the pre-approved template name and its variables, in order. */
   whatsapp: { template: string; params: string[] }
+  /** For SMS: the short variables of the registered (DLT) template, in order. */
+  sms: { params: string[] }
 }
 
 export type MessageSender = {

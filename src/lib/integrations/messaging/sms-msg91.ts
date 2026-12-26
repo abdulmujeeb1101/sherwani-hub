@@ -6,6 +6,9 @@
 import { TEMPLATE_NAMES, type TemplateName } from '@/lib/integrations/messaging/templates'
 import { UnsendableMessageError, type MessageSender } from '@/lib/integrations/messaging/types'
 
+/** India's DLT rules: a template variable holds at most 30 characters (confirm with MSG91 when registering). */
+export const DLT_VARIABLE_MAX = 30
+
 /** Reads MSG91_TEMPLATES ("NAME=ID,NAME=ID"). Throws on a malformed entry or an unknown message name. */
 export function parseSmsTemplateIds(raw: string | undefined): Partial<Record<TemplateName, string>> {
   const ids: Partial<Record<TemplateName, string>> = {}
@@ -33,7 +36,13 @@ export function createMsg91Sender(cfg: {
     async send(m) {
       const templateId = m.template === 'OTP' ? cfg.templateId : cfg.templates[m.template]
       if (!templateId) throw new UnsendableMessageError(`No SMS template is registered for ${m.template} (add it to MSG91_TEMPLATES)`)
-      const values = m.whatsapp.params.length ? m.whatsapp.params : [m.body]
+      const values = m.sms.params
+      // Operators drop an SMS whose variable is longer than DLT allows, and MSG91 still reports it
+      // accepted, so it would look sent. Skip it visibly instead.
+      const tooLong = values.find((v) => [...v].length > DLT_VARIABLE_MAX)
+      if (tooLong !== undefined) {
+        throw new UnsendableMessageError(`"${tooLong.slice(0, 40)}" is longer than an SMS template variable allows (${DLT_VARIABLE_MAX} characters)`)
+      }
       const recipient: Record<string, string> = { mobiles: m.to.replace(/\D/g, '') }
       values.forEach((v, i) => (recipient[`var${i + 1}`] = v))
       const res = await doFetch('https://control.msg91.com/api/v5/flow', {

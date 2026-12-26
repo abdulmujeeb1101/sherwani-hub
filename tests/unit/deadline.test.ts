@@ -40,6 +40,13 @@ describe('checkDeadline', () => {
     expect(checkDeadline({ ...base, items }, deadline, shipping).makingDays).toBe(28)
   })
 
+  it("uses a style's own base days instead of the garment's, and never less than a day", () => {
+    const items = [{ garmentType: 'SHERWANI' as const, embroideryLevel: 'HEAVY' as const, baseDays: 30 }]
+    // 30 + 7 = 37
+    expect(checkDeadline({ ...base, items }, deadline, shipping).makingDays).toBe(37)
+    expect(checkDeadline({ ...base, items: [{ garmentType: 'SHERWANI' as const, embroideryLevel: 'NONE' as const, baseDays: -3 }] }, deadline, shipping).makingDays).toBe(1)
+  })
+
   it("uses a quote's own making days as they are, rush or not, and the slowest item sets the pace", () => {
     const items = [{ makingDays: 40 }, ...heavySherwani]
     expect(checkDeadline({ ...base, items }, deadline, shipping).makingDays).toBe(40)

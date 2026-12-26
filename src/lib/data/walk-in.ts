@@ -67,6 +67,7 @@ async function priceItems(draft: z.output<typeof Draft>): Promise<{ ok: true; it
       styleId: quote.styleId,
       spec: quote.spec,
       extraDays: quote.extraDays,
+      baseDays: quote.baseDays,
       makingDays: null,
       hasEmbroidery: embroideryLevelOf(quote.design) !== 'NONE',
       price: quote.price,

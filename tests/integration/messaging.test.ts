@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { db } from '@/lib/db'
-import { renderTemplate } from '@/lib/integrations/messaging/templates'
+import { renderTemplate, TEMPLATE_NAMES } from '@/lib/integrations/messaging/templates'
 import { enqueueMessage, processOutbox } from '@/lib/integrations/messaging/outbox'
 import { createMetaSender } from '@/lib/integrations/messaging/whatsapp-meta'
 import { createMsg91Sender, parseSmsTemplateIds } from '@/lib/integrations/messaging/sms-msg91'
@@ -151,7 +151,7 @@ describe('WhatsApp Cloud API sender', () => {
 
     const result = await sender.send({
       id: 'n1', channel: 'WHATSAPP', to: '+919876543210', template: 'TRIAL_READY',
-      body: 'ignored', whatsapp: { template: 'sh_trial_ready', params: ['SH-2026-00003', 'https://x/book'] },
+      body: 'ignored', whatsapp: { template: 'sh_trial_ready', params: ['SH-2026-00003', 'https://x/book'] }, sms: { params: ['SH-2026-00003'] },
     })
 
     expect(result.providerMessageId).toBe('wamid.123')
@@ -175,7 +175,7 @@ describe('WhatsApp Cloud API sender', () => {
     const fakeFetch = (async () => new Response('{"error":{"message":"bad token"}}', { status: 401 })) as unknown as typeof fetch
     const sender = createMetaSender({ token: 'x', phoneNumberId: '1', version: 'v21.0', fetchImpl: fakeFetch })
     await expect(
-      sender.send({ id: 'n', channel: 'WHATSAPP', to: '+911', template: 'OTP', body: '', whatsapp: { template: 't', params: [] } }),
+      sender.send({ id: 'n', channel: 'WHATSAPP', to: '+911', template: 'OTP', body: '', whatsapp: { template: 't', params: [] }, sms: { params: [] } }),
     ).rejects.toThrow(/401/)
   })
 })
@@ -190,24 +190,45 @@ describe('MSG91 SMS sender', () => {
     }) as unknown as typeof fetch
     return { calls, fetchImpl }
   }
-  const message = (template: 'OTP' | 'TRIAL_READY' | 'ORDER_READY', params: string[]) => ({
-    id: 'n1', channel: 'SMS' as const, to: '+919876543210', template, body: 'text', whatsapp: { template: `sh_${template.toLowerCase()}`, params },
-  })
+  /** As the outbox hands a message over: the template's WhatsApp and SMS variables. */
+  const message = (template: 'OTP' | 'TRIAL_READY' | 'ORDER_READY', vars: Record<string, string>) => {
+    const r = renderTemplate(template, vars)
+    return { id: 'n1', channel: 'SMS' as const, to: '+919876543210', template, body: r.text, whatsapp: r.whatsapp, sms: r.sms }
+  }
 
-  it('sends each message on its own registered (DLT) template, variables in order', async () => {
+  it('sends each message on its own registered (DLT) template, short variables in order', async () => {
     const { calls, fetchImpl } = fakeMsg91()
     const sender = createMsg91Sender({ authKey: 'k', templateId: 'otp-tpl', templates: { TRIAL_READY: 'trial-tpl' }, fetchImpl })
-    await sender.send(message('OTP', ['123456']))
-    await sender.send(message('TRIAL_READY', ['SH-2026-00003', 'https://x/book']))
+    await sender.send(message('OTP', { code: '123456', shop: 'Sherwani Hub' }))
+    await sender.send(message('TRIAL_READY', { number: 'SH-2026-00003', link: 'https://sherwanihub.example/book?type=TRIAL' }))
     expect(calls.map((c) => c.template_id)).toEqual(['otp-tpl', 'trial-tpl'])
-    expect(calls[1]!.recipients[0]).toEqual({ mobiles: '919876543210', var1: 'SH-2026-00003', var2: 'https://x/book' })
+    expect(calls[0]!.recipients[0]).toEqual({ mobiles: '919876543210', var1: '123456' })
+    // The link is written into the registered text, so only the order number travels.
+    expect(calls[1]!.recipients[0]).toEqual({ mobiles: '919876543210', var1: 'SH-2026-00003' })
   })
 
   it('never sends another message on the sign-in code template', async () => {
     const { calls, fetchImpl } = fakeMsg91()
     const sender = createMsg91Sender({ authKey: 'k', templateId: 'otp-tpl', templates: {}, fetchImpl })
-    await expect(sender.send(message('ORDER_READY', ['SH-1', '₹5,000', 'https://x/pay']))).rejects.toBeInstanceOf(UnsendableMessageError)
+    await expect(sender.send(message('ORDER_READY', { number: 'SH-1', balance: '₹5,000', link: 'https://x/pay' }))).rejects.toBeInstanceOf(UnsendableMessageError)
     expect(calls).toHaveLength(0)
+  })
+
+  it('skips (rather than sends) a value too long for a DLT variable, which operators drop silently', async () => {
+    const { calls, fetchImpl } = fakeMsg91()
+    const sender = createMsg91Sender({ authKey: 'k', templateId: 'otp-tpl', templates: { ORDER_READY: 'ready-tpl' }, fetchImpl })
+    const long = { ...message('ORDER_READY', { number: 'SH-2026-00003', balance: '₹5,000', link: 'https://x/pay' }), sms: { params: ['SH-2026-00003', 'x'.repeat(31)] } }
+    await expect(sender.send(long)).rejects.toThrow(/30 characters/)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('keeps every SMS variable short: links and long details are never SMS variables', () => {
+    const r = renderTemplate('APPOINTMENT_REMINDER', { type: 'video consultation', when: 'Thu, 31 Dec, 3:00 pm', shop: 'Sherwani Hub', details: 'Join the video call here: https://meet.jit.si/SherwaniHub-abcdefabcdef' })
+    expect(r.sms.params).toEqual(['video consultation', 'Thu, 31 Dec, 3:00 pm'])
+    for (const name of TEMPLATE_NAMES) {
+      const vars = new Proxy({}, { get: (_t, key) => `v-${String(key)}` }) as Record<string, string>
+      for (const value of renderTemplate(name, vars).sms.params) expect(value, name).not.toMatch(/link|details|body/)
+    }
   })
 
   it('reads the list of registered templates, refusing names it does not know', () => {
@@ -232,5 +253,20 @@ describe('an SMS with no registered template', () => {
       status: 'SKIPPED',
       error: 'No SMS template is registered for TRIAL_READY',
     })
+  })
+})
+
+describe('a message that can no longer be filled in', () => {
+  it('is skipped at once with the reason, gets no SMS fallback, and the rest of the batch still goes', async () => {
+    const broken = await db.notification.create({
+      data: { channel: 'WHATSAPP', to: phone(), template: 'STAGE_UPDATE', vars: {}, body: 'old text' },
+    })
+    const fine = await enqueueMessage({ channel: 'WHATSAPP', to: phone(), template: 'TRIAL_READY', vars: { number: 'SH-2026-00009', link: 'https://x/book' } })
+    await processOutbox(50, senders())
+    const after = await db.notification.findUniqueOrThrow({ where: { id: broken.id } })
+    expect(after.status).toBe('SKIPPED')
+    expect(after.error).toMatch(/needs the variable/)
+    expect(await db.notification.count({ where: { to: broken.to, channel: 'SMS' } })).toBe(0)
+    expect((await db.notification.findUniqueOrThrow({ where: { id: fine.id } })).status).toBe('SENT')
   })
 })
