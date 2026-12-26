@@ -3,7 +3,9 @@
 ## From the plan
 
 - **Folder:**
-  - Every file lives in `/home/toudev/abdul_workspace/sherwani-hub` (moved from Windows on 2026-12-18).
+  - Every file lives in the project folder. Since 2026-12-26 that is the laptop copy
+    `C:\Users\abdul.mohd\Desktop\sherwani-hub-github` (a clone of GitHub `main`); the server copy
+    `/home/toudev/abdul_workspace/sherwani-hub` is left unchanged meanwhile, so the two never need merging.
     Never write elsewhere; the only exception is OS temp files that the tool itself deletes.
   - **Git (changed 2026-12-18 by the user):** local git, one commit per task. Push only to the user's
     own GitHub repo once they connect it; never force-push.
