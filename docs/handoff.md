@@ -119,7 +119,7 @@ staff owner@/sales@/tailor@sherwanihub.local with the passwords in `.env` (DEMO_
 
 ## Open questions for the user
 
-1. **Push the laptop's commits to GitHub?** About 15 commits from 2026-12-26 are only on the laptop. Pushing needs your
+1. **Push the laptop's commits to GitHub?** The 2026-12-26 commits (12, from 247a77a on) are only on the laptop. Pushing needs your
    GitHub sign-in on this laptop (Git Credential Manager will ask). Until then the server copy and GitHub are behind.
 2. **Install `lighthouse`** (not in the approved list) to measure the speed and accessibility scores the design sets
    (performance 85+, accessibility 95+, SEO 95+)? It would go into this folder's `node_modules`.
